@@ -13,6 +13,10 @@ npm run dev
 
 Use `npm run build` to type-check and create the static site in `dist/`.
 
+## Angular and Vaadin example
+
+The contact demo pairs a native Angular form with an embedded Vaadin Flow web component. Both use the same Jakarta-annotated DTO, save service, and local database. See the [run instructions and layer responsibilities](vaadin-form-demo/README.md).
+
 ## Formula syntax
 
 Use parentheses to group expressions. Variables are case-sensitive, and a formula can use up to eight distinct variables.

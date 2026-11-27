@@ -1,0 +1,27 @@
+<form [formGroup]="form" (ngSubmit)="save()" novalidate>
+  <fieldset [disabled]="!ready() || saving()">
+    @for (field of fields; track field.name) {
+      @let error = fieldError(field.name);
+      <div class="field">
+        <label [for]="'angular-' + field.name">{{ field.label }}</label>
+        @if (field.input === 'textarea') {
+          <textarea [id]="'angular-' + field.name" [formControlName]="field.name"
+            [attr.aria-invalid]="error ? true : null"
+            [attr.aria-describedby]="error ? 'error-' + field.name : null"></textarea>
+        } @else {
+          <input [id]="'angular-' + field.name" [formControlName]="field.name" type="text"
+            [attr.autocomplete]="field.autocomplete"
+            [attr.inputmode]="field.input === 'email' ? 'email' : null"
+            [attr.aria-required]="requiredFields().has(field.name) || null"
+            [attr.aria-invalid]="error ? true : null"
+            [attr.aria-describedby]="error ? 'error-' + field.name : null">
+        }
+        @if (error) {
+          <p class="field-error" [id]="'error-' + field.name">{{ error }}</p>
+        }
+      </div>
+    }
+    <button type="submit">Save contact</button>
+  </fieldset>
+  <p [attr.role]="status().kind === 'error' ? 'alert' : 'status'">{{ status().message }}</p>
+</form>
