@@ -2,10 +2,15 @@ package playground.contact.api;
 
 import jakarta.validation.MessageInterpolator;
 import jakarta.validation.ValidationException;
+import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.metadata.ElementDescriptor;
 import jakarta.validation.metadata.ConstraintDescriptor;
 import playground.contact.application.ContactSubmission;
 
@@ -17,34 +22,67 @@ import java.util.Map;
 
 record ContactSchema(Map<String, List<Rule>> fields) {
     static ContactSchema from(ValidatorFactory validation) {
-        var constraints = validation.getValidator().getConstraintsForClass(ContactSubmission.class);
+        Map<String, List<Rule>> fields = new LinkedHashMap<>();
+        collectFields(ContactSubmission.class, "", validation.getValidator(), validation.getMessageInterpolator(), fields);
+        return new ContactSchema(fields);
+    }
+
+    private static void collectFields(Class<?> type, String prefix, Validator validator,
+                                      MessageInterpolator interpolator, Map<String, List<Rule>> fields) {
+        var constraints = validator.getConstraintsForClass(type);
         if (constraints.hasConstraints()) {
             throw new IllegalStateException("The contact schema supports only property constraints");
         }
 
-        Map<String, List<Rule>> fields = new LinkedHashMap<>();
-        for (RecordComponent field : ContactSubmission.class.getRecordComponents()) {
+        for (RecordComponent field : type.getRecordComponents()) {
+            String path = prefix + field.getName();
             var property = constraints.getConstraintsForProperty(field.getName());
-            List<Rule> rules = property == null ? List.of() : property.getConstraintDescriptors().stream()
-                    .map(constraint -> toRule(constraint, validation.getMessageInterpolator()))
-                    .sorted(Comparator.comparing(Rule::getKind))
-                    .toList();
-            fields.put(field.getName(), rules);
+            if (property == null) {
+                fields.put(path, List.of());
+                continue;
+            }
+            var rules = rulesFor(property, interpolator);
+            if (!property.isCascaded() || !rules.isEmpty()) fields.put(path, rules);
+            if (property.isCascaded()) collectFields(field.getType(), path + ".", validator, interpolator, fields);
+
+            for (var element : property.getConstrainedContainerElementTypes()) {
+                String elementPath;
+                if (element.getContainerClass() == List.class) {
+                    elementPath = path + "[]";
+                } else if (element.getContainerClass() == Map.class && element.getTypeArgumentIndex() == 1) {
+                    elementPath = path + ".*";
+                } else {
+                    throw new IllegalStateException("Unsupported contact container constraints at " + path);
+                }
+                fields.put(elementPath, rulesFor(element, interpolator));
+                if (element.isCascaded()) {
+                    collectFields(element.getElementClass(), elementPath + ".", validator, interpolator, fields);
+                }
+            }
         }
-        return new ContactSchema(fields);
+    }
+
+    private static List<Rule> rulesFor(ElementDescriptor element, MessageInterpolator interpolator) {
+        return element.getConstraintDescriptors().stream()
+                .map(constraint -> toRule(constraint, interpolator))
+                .sorted(Comparator.comparing(Rule::getKind))
+                .toList();
     }
 
     private static Rule toRule(ConstraintDescriptor<?> constraint, MessageInterpolator interpolator) {
         String message = interpolator.interpolate(constraint.getMessageTemplate(), new MessageContext(constraint));
         return switch (constraint.getAnnotation()) {
             case NotBlank ignored -> new NotBlankRule(message);
+            case NotNull ignored -> new NotNullRule(message);
+            case Min min -> new BoundRule("min", min.value(), message);
+            case Max max -> new BoundRule("max", max.value(), message);
             case Size size -> new SizeRule(size.min(), size.max(), message);
             case Pattern pattern when pattern.flags().length == 0 -> new PatternRule(pattern.regexp(), message);
             default -> throw new IllegalStateException("Unsupported contact constraint " + constraint.getAnnotation());
         };
     }
 
-    sealed interface Rule permits NotBlankRule, SizeRule, PatternRule {
+    sealed interface Rule permits NotBlankRule, NotNullRule, SizeRule, PatternRule, BoundRule {
         String getKind();
     }
 
@@ -55,10 +93,24 @@ record ContactSchema(Map<String, List<Rule>> fields) {
         }
     }
 
+    record NotNullRule(String message) implements Rule {
+        @Override
+        public String getKind() {
+            return "notNull";
+        }
+    }
+
     record SizeRule(int min, int max, String message) implements Rule {
         @Override
         public String getKind() {
             return "size";
+        }
+    }
+
+    record BoundRule(String kind, long value, String message) implements Rule {
+        @Override
+        public String getKind() {
+            return kind;
         }
     }
 

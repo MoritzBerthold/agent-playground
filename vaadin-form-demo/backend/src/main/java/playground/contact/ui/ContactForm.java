@@ -1,86 +1,548 @@
 package playground.contact.ui;
 
+import com.vaadin.flow.component.ClientCallable;
+import com.vaadin.flow.component.Component;
+import com.vaadin.flow.component.HasValue;
+import com.vaadin.flow.component.HasHelper;
 import com.vaadin.flow.component.InputMode;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
+import com.vaadin.flow.component.checkbox.Checkbox;
+import com.vaadin.flow.component.checkbox.CheckboxGroup;
+import com.vaadin.flow.component.datepicker.DatePicker;
+import com.vaadin.flow.component.dialog.Dialog;
 import com.vaadin.flow.component.html.Paragraph;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
+import com.vaadin.flow.component.radiobutton.RadioButtonGroup;
+import com.vaadin.flow.component.select.Select;
+import com.vaadin.flow.component.tabs.Tab;
+import com.vaadin.flow.component.tabs.TabSheet;
 import com.vaadin.flow.component.textfield.Autocomplete;
+import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.textfield.TextArea;
 import com.vaadin.flow.component.textfield.TextField;
+import com.vaadin.flow.data.binder.BeanValidationBinder;
 import com.vaadin.flow.data.binder.Binder;
-import com.vaadin.flow.data.validator.BeanValidator;
+import com.vaadin.flow.data.binder.ReadOnlyHasValue;
+import com.vaadin.flow.data.binder.ValidationException;
+import com.vaadin.flow.data.binder.ValidationResult;
+import com.vaadin.flow.data.value.ValueChangeMode;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validator;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.metadata.BeanDescriptor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.transaction.TransactionException;
 import playground.contact.application.ContactService;
 import playground.contact.application.ContactSubmission;
+import playground.contact.application.ContactSubmission.Channel;
+import playground.contact.application.ContactSubmission.ContactDetails;
+import playground.contact.application.ContactSubmission.ContactWindow;
+import playground.contact.application.ContactSubmission.Interest;
+import playground.contact.application.ContactSubmission.MailingAddress;
+import playground.contact.application.ContactSubmission.PhoneNumber;
+import playground.contact.application.ContactSubmission.Preferences;
+import playground.contact.application.ContactSubmission.ReferenceKind;
+
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 public class ContactForm extends VerticalLayout {
     private static final Logger logger = LoggerFactory.getLogger(ContactForm.class);
 
-    private final Binder<ContactFormData> binder = new Binder<>();
+    private final BeanValidationBinder<ContactSubmission> binder = new BeanValidationBinder<>(ContactSubmission.class);
+    private final BeanValidationBinder<ContactDetails> detailsBinder = new BeanValidationBinder<>(ContactDetails.class);
+    private final BeanValidationBinder<MailingAddress> addressBinder = new BeanValidationBinder<>(MailingAddress.class);
+    private final BeanValidationBinder<Preferences> preferencesBinder = new BeanValidationBinder<>(Preferences.class);
+    private final Binder<Map<ReferenceKind, String>> referencesBinder = new Binder<>();
+    private final ContactPhoneList phones = new ContactPhoneList(() -> recordChanges("You"));
+    private final ReadOnlyHasValue<List<PhoneNumber>> phoneValues = new ReadOnlyHasValue<>(value -> {});
+    private final ReadOnlyHasValue<Preferences> preferenceValues = new ReadOnlyHasValue<>(value -> {});
+    private final ReadOnlyHasValue<Map<ReferenceKind, String>> referenceValues = new ReadOnlyHasValue<>(value -> {});
+    private final TabSheet tabs = new TabSheet();
+    private final Tab profileTab;
+    private final Tab reachabilityTab;
+    private final Tab preferencesTab;
+    private final Tab referencesTab;
+    private final TextField email = new TextField("Email");
+    private final Dialog detailsDialog = new Dialog("Contact details");
+    private final Button editDetails = new Button("Add contact details", event -> openDetails());
+    private final ReadOnlyHasValue<ContactDetails> appliedDetails = new ReadOnlyHasValue<>(details ->
+            editDetails.setText(details == null ? "Add contact details" : "Edit contact details"));
+    private final ReadOnlyHasValue<MailingAddress> draftAddress = new ReadOnlyHasValue<>(address -> {});
+    private final Paragraph detailsStatus = new Paragraph();
     private final Paragraph status = new Paragraph();
     private final ContactService contacts;
+    private final ObjectMapper json = new ObjectMapper();
+    private final Map<String, Component> tracked = new LinkedHashMap<>();
+    private final Map<String, String> marks = new LinkedHashMap<>();
+    private final TextField fullName = new TextField("Full name");
+    private final TextArea notes = new TextArea("Notes");
+    private final Select<Channel> channel = new Select<>();
+    private final RadioButtonGroup<ContactWindow> window = new RadioButtonGroup<>();
+    private final Checkbox emailUpdates = new Checkbox("Receive email updates");
+    private final DatePicker followUp = new DatePicker("Follow-up date");
+    private final IntegerField priority = new IntegerField("Priority (1–5)");
+    private final CheckboxGroup<Interest> interests = new CheckboxGroup<>();
+    private final Map<ReferenceKind, TextField> referenceInputs = new EnumMap<>(ReferenceKind.class);
+    private final Paragraph draftStatus = new Paragraph();
+    private final Paragraph chatReply = new Paragraph();
+    private final Button undo = new Button("Undo change", event ->
+            getElement().executeJs("""
+                    const change = this.contactUndo?.pop();
+                    if (change) this.$server.applyUndo(change.patch, change.marks);
+                    """));
+    private UUID draftId = UUID.randomUUID();
+    private JsonNode baseline;
+    private JsonNode current;
+    private int undoCount;
+    private boolean applying;
 
     public ContactForm(ContactService contacts, Validator validator) {
         this.contacts = contacts;
-        BeanDescriptor rules = validator.getConstraintsForClass(ContactSubmission.class);
         setPadding(false);
+        binder.setApplyBindingsToHiddenFields(true);
+        preferencesBinder.setApplyBindingsToHiddenFields(true);
+        referencesBinder.setApplyBindingsToHiddenFields(true);
 
-        TextField fullName = new TextField("Full name");
         fullName.setWidthFull();
         fullName.setAutocomplete(Autocomplete.NAME);
-        fullName.setRequiredIndicatorVisible(isRequired(rules, "fullName"));
-        binder.forField(fullName)
-                .withValidator(new BeanValidator(ContactSubmission.class, "fullName"))
-                .bind(data -> data.fullName, (data, value) -> data.fullName = value);
+        binder.bind(fullName, "fullName");
+        fullName.setValueChangeMode(ValueChangeMode.EAGER);
+        track("fullName", fullName);
 
-        TextField email = new TextField("Email");
         email.setWidthFull();
         email.setAutocomplete(Autocomplete.EMAIL);
         email.setInputMode(InputMode.EMAIL);
-        email.setRequiredIndicatorVisible(isRequired(rules, "email"));
-        binder.forField(email)
-                .withValidator(new BeanValidator(ContactSubmission.class, "email"))
-                .bind(data -> data.email, (data, value) -> data.email = value);
+        binder.bind(email, "email");
+        email.setValueChangeMode(ValueChangeMode.EAGER);
+        track("email", email);
 
-        TextArea notes = new TextArea("Notes");
         notes.setWidthFull();
-        notes.setRequiredIndicatorVisible(isRequired(rules, "notes"));
-        binder.forField(notes)
-                .withValidator(new BeanValidator(ContactSubmission.class, "notes"))
-                .bind(data -> data.notes, (data, value) -> data.notes = value);
+        binder.bind(notes, "notes");
+        notes.setValueChangeMode(ValueChangeMode.EAGER);
+        track("notes", notes);
+        binder.bind(appliedDetails, "details");
+        binder.bind(phoneValues, "phones");
+        binder.bind(preferenceValues, "preferences");
+        binder.bind(referenceValues, "references");
 
+        editDetails.getElement().setAttribute("aria-haspopup", "dialog");
         Button save = new Button("Save contact", event -> saveContact());
         save.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
         status.getElement().setAttribute("role", "status");
         status.getStyle().set("margin", "0");
-        add(fullName, email, notes, save, status);
+        configureDetailsDialog();
+        tabs.setWidthFull();
+        profileTab = tabs.add("Profile", tabContent(fullName, notes, editDetails));
+        reachabilityTab = tabs.add("Reachability", tabContent(email, phones));
+        preferencesTab = tabs.add("Preferences", configurePreferences());
+        referencesTab = tabs.add("References", tabContent(
+                bindReference("CRM ID", ReferenceKind.CRM_ID, validator),
+                bindReference("Member ID", ReferenceKind.MEMBER_ID, validator)));
+        resetPreferences();
+        baseline = json.valueToTree(readValues());
+        current = baseline;
+        undo.setEnabled(false);
+        draftStatus.getElement().setAttribute("role", "status");
+        var chatInput = new TextField("Simulated AI chat");
+        chatInput.setMaxLength(2000);
+        chatInput.setWidthFull();
+        chatReply.getElement().setAttribute("role", "status");
+        chatReply.getStyle().set("overflow-wrap", "anywhere");
+        var chat = tabContent(chatInput, new Button("Send to AI chat", event -> {
+            String message = chatInput.getValue().strip();
+            if (message.isEmpty()) return;
+            ObjectNode patch = json.createObjectNode().put("notes", message);
+            applyPatch(patch);
+            recordChanges("AI chat");
+            chatReply.setText("AI patch: " + patch);
+            chatInput.clear();
+        }), chatReply);
+        chat.getElement().setAttribute("data-contact-chat", "");
+        add(tabs, undo, save, status, draftStatus, chat, detailsDialog);
+        getElement().executeJs("""
+                this.contactUndo = [];
+                const key = 'vaadin-contact-draft';
+                const id = sessionStorage.getItem(key) ?? crypto.randomUUID();
+                sessionStorage.setItem(key, id);
+                this.$server.restoreDraft(id, sessionStorage.getItem('vaadin-contact-edit-history') ?? '');
+                """);
     }
 
-    private static boolean isRequired(BeanDescriptor rules, String property) {
-        var constraints = rules.getConstraintsForProperty(property);
-        return constraints != null && constraints.getConstraintDescriptors().stream()
-                .anyMatch(rule -> rule.getAnnotation() instanceof NotBlank);
+    private <C extends Component & HasValue<?, ?>> void track(String path, C field) {
+        tracked.put(path, field);
+        field.addValueChangeListener(event -> {
+            if (event.isFromClient()) recordChanges("You");
+        });
+    }
+
+    static void showChange(Component field, String source) {
+        String description = source == null ? null : "Changed by " + source;
+        if (field instanceof HasHelper helper) helper.setHelperText(description);
+        if (source == null) {
+            field.getStyle().remove("outline");
+            field.getElement().removeAttribute("aria-description");
+            field.getElement().removeAttribute("data-change-source");
+            return;
+        }
+        field.getStyle().set("outline", "2px solid " + ("AI chat".equals(source) ? "#5834a3" : "#78420c"));
+        field.getElement().setAttribute("aria-description", description);
+        field.getElement().setAttribute("data-change-source", source);
+    }
+
+    private void renderMarks() {
+        tracked.forEach((path, field) -> showChange(field, marks.get(path)));
+        phones.showChanges(marks);
+    }
+
+    private ContactSubmission readValues() {
+        Map<ReferenceKind, String> references = new EnumMap<>(ReferenceKind.class);
+        referenceInputs.forEach((kind, input) -> references.put(kind, input.getValue()));
+        var preferences = new Preferences(channel.getValue(), window.getValue(), emailUpdates.getValue(),
+                followUp.getValue(), priority.getValue(), interests.getValue().stream().sorted().toList());
+        return new ContactSubmission(fullName.getValue(), email.getValue(), notes.getValue(), appliedDetails.getValue(),
+                phones.readValues(), preferences, references);
+    }
+
+    private static ObjectNode reversePatch(ObjectMapper mapper, JsonNode before, JsonNode after) {
+        ObjectNode patch = mapper.createObjectNode();
+        before.properties().forEach(entry -> {
+            String key = entry.getKey();
+            JsonNode previous = entry.getValue();
+            JsonNode next = after.path(key);
+            if (previous.equals(next)) return;
+            patch.set(key, previous.isObject() && next.isObject() ? reversePatch(mapper, previous, next) : previous);
+        });
+        return patch;
+    }
+
+    private static void merge(ObjectNode target, JsonNode patch) {
+        patch.properties().forEach(entry -> {
+            String key = entry.getKey();
+            JsonNode value = entry.getValue();
+            if (target.get(key) instanceof ObjectNode nested && value.isObject()) merge(nested, value);
+            else target.set(key, value);
+        });
+    }
+
+    private void applyPatch(JsonNode patch) {
+        ObjectNode result = json.createObjectNode();
+        merge(result, current.deepCopy());
+        merge(result, patch);
+        ContactSubmission values = json.treeToValue(result, ContactSubmission.class);
+        if (values.fullName() == null || values.email() == null || values.notes() == null ||
+                values.phones() == null || values.phones().size() > ContactSubmission.MAX_PHONES ||
+                values.preferences() == null || values.references() == null) {
+            throw new IllegalArgumentException("Incomplete contact patch");
+        }
+        applying = true;
+        try {
+            fullName.setValue(values.fullName());
+            email.setValue(values.email());
+            notes.setValue(values.notes());
+            appliedDetails.setValue(values.details());
+            phones.setValues(values.phones());
+            preferencesBinder.readRecord(values.preferences());
+            referencesBinder.readBean(values.references());
+        } finally {
+            applying = false;
+        }
+    }
+
+    private void recordChanges(String source) {
+        if (applying || current == null) return;
+        JsonNode next = json.valueToTree(readValues());
+        if (next.equals(current)) return;
+        ObjectNode patch = reversePatch(json, current, next);
+        getElement().executeJs("""
+                (this.contactUndo ??= []).push({ patch: $0, marks: $1 });
+                """, patch.toString(), json.writeValueAsString(marks));
+        undo.setEnabled(true);
+        undoCount++;
+        refreshMarks(source, next);
+        current = next;
+        autosave();
+    }
+
+    private void refreshMarks(String source, JsonNode next) {
+        tracked.keySet().forEach(path -> markField(source, next, path));
+        for (int index = 0; index < ContactSubmission.MAX_PHONES; index++) {
+            markField(source, next, "phones." + index + ".type");
+            markField(source, next, "phones." + index + ".number");
+        }
+        renderMarks();
+    }
+
+    private void markField(String source, JsonNode next, String path) {
+        String pointer = "/" + path.replace('.', '/');
+        JsonNode value = next.at(pointer);
+        if (value.isMissingNode() || value.equals(baseline.at(pointer))) marks.remove(path);
+        else if (!value.equals(current.at(pointer))) marks.put(path, source);
+    }
+
+    @ClientCallable
+    public void restoreDraft(String id, String journal) {
+        try {
+            if (undoCount != 0) return;
+            draftId = UUID.fromString(id);
+            contacts.getDraft(draftId).ifPresent(draft -> {
+                applyPatch(json.valueToTree(draft));
+                if (!restoreHistory(journal)) recordChanges("You");
+                draftStatus.setText("Draft restored.");
+            });
+        } catch (RuntimeException exception) {
+            logger.warn("Could not restore the contact draft", exception);
+            draftStatus.setText("Could not restore the draft. Reload to retry.");
+            draftId = UUID.randomUUID();
+        }
+    }
+
+    private boolean restoreHistory(String journal) {
+        if (journal.isEmpty()) return false;
+        try {
+            JsonNode history = json.readTree(journal);
+            JsonNode restored = json.valueToTree(readValues());
+            JsonNode changes = history.path("changes");
+            if (!draftId.toString().equals(history.path("id").asString()) ||
+                    !restored.toString().equals(history.path("snapshot").asString()) || !changes.isArray()) {
+                return false;
+            }
+            for (JsonNode entry : changes) {
+                if (!entry.path("patch").isString() || !entry.path("marks").isString()) return false;
+            }
+            current = restored;
+            readMarks(history.path("marks"));
+            renderMarks();
+            undoCount = changes.size();
+            undo.setEnabled(undoCount > 0);
+            getElement().executeJs("this.contactUndo = JSON.parse($0)", changes.toString());
+            return true;
+        } catch (RuntimeException exception) {
+            return false;
+        }
+    }
+
+    @ClientCallable
+    public void applyUndo(String patch, String previousMarks) {
+        if (undoCount == 0) return;
+        try {
+            JsonNode reverse = json.readTree(patch);
+            JsonNode restoredMarks = json.readTree(previousMarks);
+            if (!reverse.isObject() || !restoredMarks.isObject()) return;
+            applyPatch(reverse);
+            current = json.valueToTree(readValues());
+            readMarks(restoredMarks);
+            renderMarks();
+            undo.setEnabled(--undoCount > 0);
+            autosave();
+        } catch (RuntimeException exception) {
+            logger.warn("Could not undo the contact edit", exception);
+            undo.setEnabled(false);
+            undoCount = 0;
+            getElement().executeJs("this.contactUndo = []");
+            draftStatus.setText("Could not undo the last change.");
+        }
+    }
+
+    private void readMarks(JsonNode values) {
+        marks.clear();
+        values.properties().forEach(entry -> {
+            String source = entry.getValue().asString();
+            if ("You".equals(source) || "AI chat".equals(source)) marks.put(entry.getKey(), source);
+        });
+    }
+
+    private void autosave() {
+        try {
+            contacts.saveDraft(draftId, readValues());
+            getElement().executeJs("""
+                    try {
+                      sessionStorage.setItem('vaadin-contact-edit-history', JSON.stringify({
+                        id: $0, snapshot: $1, marks: JSON.parse($2), changes: this.contactUndo ?? []
+                      }));
+                    } catch {
+                      $3.textContent = 'Draft saved. Browser storage could not keep the undo history for reload.';
+                    }
+                    """, draftId.toString(), current.toString(), json.writeValueAsString(marks), draftStatus.getElement());
+            draftStatus.setText("Draft saved.");
+        } catch (RuntimeException exception) {
+            logger.warn("Could not save the contact draft", exception);
+            draftStatus.setText("Draft could not be saved. Edit the form to retry.");
+        }
+    }
+
+    private static VerticalLayout tabContent(Component... fields) {
+        var panel = new VerticalLayout(fields);
+        panel.setPadding(false);
+        return panel;
+    }
+
+    private VerticalLayout configurePreferences() {
+        channel.setLabel("Preferred channel");
+        channel.setWidthFull();
+        channel.setItems(Channel.values());
+        channel.setItemLabelGenerator(value -> switch (value) {
+            case EMAIL -> "Email";
+            case PHONE -> "Phone";
+            case MAIL -> "Mail";
+        });
+        preferencesBinder.bind(channel, "preferredChannel");
+
+        window.setLabel("Best time to contact");
+        window.setItems(ContactWindow.values());
+        window.setItemLabelGenerator(value -> switch (value) {
+            case ANYTIME -> "Any time";
+            case MORNING -> "Morning";
+            case EVENING -> "Evening";
+        });
+        preferencesBinder.bind(window, "contactWindow");
+
+        preferencesBinder.bind(emailUpdates, "emailUpdates");
+
+        followUp.setWidthFull();
+        followUp.setI18n(new DatePicker.DatePickerI18n().setDateFormat("yyyy-MM-dd"));
+        preferencesBinder.bind(followUp, "followUpDate");
+
+        priority.setWidthFull();
+        priority.setStepButtonsVisible(true);
+        preferencesBinder.bind(priority, "priority");
+
+        interests.setLabel("Interests");
+        interests.setItems(Interest.values());
+        interests.setItemLabelGenerator(value -> switch (value) {
+            case NEWS -> "News";
+            case EVENTS -> "Events";
+            case PRODUCT_UPDATES -> "Product updates";
+        });
+        preferencesBinder.forField(interests)
+                .withConverter(selected -> selected.stream().sorted().toList(),
+                        values -> values == null ? Set.of() : Set.copyOf(values))
+                .bind("interests");
+
+        track("preferences.preferredChannel", channel);
+        track("preferences.contactWindow", window);
+        track("preferences.emailUpdates", emailUpdates);
+        track("preferences.followUpDate", followUp);
+        track("preferences.priority", priority);
+        track("preferences.interests", interests);
+        return tabContent(channel, window, emailUpdates, followUp, priority, interests);
+    }
+
+    private TextField bindReference(String label, ReferenceKind kind, Validator validator) {
+        TextField field = new TextField(label);
+        field.setWidthFull();
+        referencesBinder.forField(field)
+                .withValidator((value, context) -> {
+                    Map<ReferenceKind, String> entry = value.isBlank() ? Map.of() : Map.of(kind, value);
+                    return validator.validateValue(ContactSubmission.class, "references", entry).stream()
+                            .findFirst().map(violation -> ValidationResult.error(violation.getMessage()))
+                            .orElseGet(ValidationResult::ok);
+                })
+                .bind(map -> map.getOrDefault(kind, ""), (map, value) -> {
+                    if (value.isBlank()) map.remove(kind);
+                    else map.put(kind, value);
+                });
+        field.setValueChangeMode(ValueChangeMode.EAGER);
+        referenceInputs.put(kind, field);
+        track("references." + kind.name(), field);
+        return field;
+    }
+
+    private void resetPreferences() {
+        preferencesBinder.readRecord(new Preferences(Channel.EMAIL, ContactWindow.ANYTIME, false, null, null, List.of()));
+    }
+
+    private void configureDetailsDialog() {
+        TextField organization = new TextField("Organization");
+        organization.setAutocomplete(Autocomplete.ORGANIZATION);
+        // The address value is assembled by its own binder and has no required indicator.
+        detailsBinder.setRequiredConfigurator(null);
+        detailsBinder.bind(organization, "organization");
+        detailsBinder.bind(draftAddress, "mailingAddress");
+
+        TextField street = new TextField("Street address");
+        street.setAutocomplete(Autocomplete.ADDRESS_LINE1);
+        addressBinder.bind(street, "street");
+
+        TextField city = new TextField("City");
+        city.setAutocomplete(Autocomplete.ADDRESS_LEVEL2);
+        addressBinder.bind(city, "city");
+
+        TextField postalCode = new TextField("Postal code");
+        postalCode.setAutocomplete(Autocomplete.POSTAL_CODE);
+        addressBinder.bind(postalCode, "postalCode");
+        tracked.put("details.organization", organization);
+        tracked.put("details.mailingAddress.street", street);
+        tracked.put("details.mailingAddress.city", city);
+        tracked.put("details.mailingAddress.postalCode", postalCode);
+
+        VerticalLayout fields = new VerticalLayout(organization, street, city, postalCode, detailsStatus);
+        fields.setPadding(false);
+        fields.setAlignItems(Alignment.STRETCH);
+        detailsStatus.getElement().setAttribute("role", "alert");
+        detailsStatus.getStyle().set("margin", "0");
+        detailsDialog.add(fields);
+        detailsDialog.setCloseOnOutsideClick(false);
+        Button cancel = new Button("Cancel", event -> detailsDialog.close());
+        Button apply = new Button("Apply changes", event -> applyDetails());
+        apply.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        detailsDialog.getFooter().add(cancel, apply);
+    }
+
+    private void openDetails() {
+        ContactDetails details = appliedDetails.getValue();
+        detailsBinder.readRecord(details);
+        addressBinder.readRecord(details == null ? null : details.mailingAddress());
+        detailsStatus.setText("");
+        detailsDialog.open();
+    }
+
+    private void applyDetails() {
+        detailsStatus.setText("");
+        try {
+            draftAddress.setValue(addressBinder.writeRecord());
+            appliedDetails.setValue(detailsBinder.writeRecord());
+        } catch (ValidationException exception) {
+            detailsBinder.validate();
+            detailsStatus.setText("Check the highlighted fields and try again.");
+            return;
+        }
+        detailsDialog.close();
+        recordChanges("You");
     }
 
     private void saveContact() {
-        status.setText("");
-        ContactFormData data = new ContactFormData();
-        if (!binder.writeBeanIfValid(data)) {
-            status.setText("Check the highlighted fields and try again.");
+        if (detailsDialog.isOpened()) {
             return;
         }
-
+        status.setText("");
         long id;
+        Tab invalidTab = reachabilityTab;
         try {
-            id = contacts.save(data.toSubmission());
+            phoneValues.setValue(phones.writeRecords());
+            invalidTab = preferencesTab;
+            preferenceValues.setValue(preferencesBinder.writeRecord());
+            invalidTab = referencesTab;
+            Map<ReferenceKind, String> references = new EnumMap<>(ReferenceKind.class);
+            referencesBinder.writeBean(references);
+            referenceValues.setValue(references);
+            invalidTab = profileTab;
+            id = contacts.save(binder.writeRecord(), draftId);
+        } catch (ValidationException exception) {
+            if (invalidTab == profileTab && exception.getFieldValidationErrors().stream().allMatch(error -> error.getField() == email)) {
+                invalidTab = reachabilityTab;
+            }
+            tabs.setSelectedTab(invalidTab);
+            status.setText("Check the highlighted fields and try again.");
+            return;
         } catch (ConstraintViolationException exception) {
             status.setText("Check the contact details and try again.");
             return;
@@ -90,7 +552,24 @@ public class ContactForm extends VerticalLayout {
             return;
         }
 
-        binder.readBean(null);
+        binder.readRecord(null);
+        phones.clear();
+        resetPreferences();
+        referencesBinder.readBean(null);
+        tabs.setSelectedTab(profileTab);
+        draftId = UUID.randomUUID();
+        current = json.valueToTree(readValues());
+        marks.clear();
+        renderMarks();
+        undoCount = 0;
+        undo.setEnabled(false);
+        draftStatus.setText("");
+        chatReply.setText("");
+        getElement().executeJs("""
+                this.contactUndo = [];
+                sessionStorage.removeItem('vaadin-contact-edit-history');
+                sessionStorage.setItem('vaadin-contact-draft', $0);
+                """, draftId.toString());
         status.setText("Saved contact #" + id + ".");
     }
 }

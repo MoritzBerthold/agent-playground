@@ -6,24 +6,78 @@ export interface ContactSubmission {
   fullName: string
   email: string
   notes: string
+  details: ContactDetails | null
+  phones: PhoneNumber[]
+  preferences: Preferences
+  references: Partial<Record<ReferenceKind, string>>
 }
 
-export type ContactField = keyof ContactSubmission
+export interface PhoneNumber {
+  type: 'MOBILE' | 'WORK' | 'HOME'
+  number: string
+}
 
-type Rule =
-  | { kind: 'notBlank'; message: string }
+export interface Preferences {
+  preferredChannel: 'EMAIL' | 'PHONE' | 'MAIL'
+  contactWindow: 'ANYTIME' | 'MORNING' | 'EVENING'
+  emailUpdates: boolean
+  followUpDate: string | null
+  priority: number | null
+  interests: Interest[]
+}
+
+export type Interest = 'NEWS' | 'EVENTS' | 'PRODUCT_UPDATES'
+export type ReferenceKind = 'CRM_ID' | 'MEMBER_ID'
+
+export interface ContactDetails {
+  organization: string
+  mailingAddress: {
+    street: string
+    city: string
+    postalCode: string
+  }
+}
+
+export type Rule =
+  | { kind: 'notBlank' | 'notNull'; message: string }
   | { kind: 'size'; min: number; max: number; message: string }
+  | { kind: 'min' | 'max'; value: number; message: string }
   | { kind: 'pattern'; regexp: string; message: string }
 
-function isObject(value: unknown): value is Record<string, unknown> {
+export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+export function isDraft(value: unknown): value is ContactSubmission {
+  if (!isObject(value)) return false
+  const { fullName, email, notes, details, phones, preferences, references } = value
+  if (typeof fullName !== 'string' || typeof email !== 'string' || typeof notes !== 'string') return false
+  if (details !== null) {
+    if (!isObject(details) || typeof details['organization'] !== 'string') return false
+    const address = details['mailingAddress']
+    if (!isObject(address) || !['street', 'city', 'postalCode'].every((key) => typeof address[key] === 'string')) return false
+  }
+  if (!Array.isArray(phones) || !phones.every((phone: unknown) =>
+    isObject(phone) && ['MOBILE', 'WORK', 'HOME'].some((type) => type === phone['type']) &&
+    typeof phone['number'] === 'string')) return false
+  if (!isObject(preferences) || !isObject(references)) return false
+  const { preferredChannel, contactWindow, emailUpdates, followUpDate, priority, interests } = preferences
+  return ['EMAIL', 'PHONE', 'MAIL'].some((channel) => channel === preferredChannel) &&
+    ['ANYTIME', 'MORNING', 'EVENING'].some((window) => window === contactWindow) &&
+    typeof emailUpdates === 'boolean' && (followUpDate === null || typeof followUpDate === 'string') &&
+    (priority === null || typeof priority === 'number') && Array.isArray(interests) &&
+    interests.every((interest: unknown) => ['NEWS', 'EVENTS', 'PRODUCT_UPDATES'].some((option) => option === interest)) &&
+    Object.entries(references).every(([key, entry]) => ['CRM_ID', 'MEMBER_ID'].includes(key) && typeof entry === 'string')
 }
 
 function isRule(value: unknown): value is Rule {
   if (!isObject(value) || typeof value['message'] !== 'string') return false
 
   switch (value['kind']) {
-    case 'notBlank': return true
+    case 'notBlank':
+    case 'notNull': return true
+    case 'min':
+    case 'max': return typeof value['value'] === 'number'
     case 'size': return typeof value['min'] === 'number' && typeof value['max'] === 'number'
     case 'pattern': return typeof value['regexp'] === 'string'
     default: return false
@@ -37,20 +91,11 @@ function readRules(value: unknown): Rule[] {
   return value
 }
 
-function readSchema(value: unknown): Record<ContactField, Rule[]> {
+function readSchema(value: unknown): ReadonlyMap<string, Rule[]> {
   if (!isObject(value) || !isObject(value['fields'])) {
     throw new Error('Invalid contact schema')
   }
-  const fields = value['fields']
-  const schema = {
-    fullName: readRules(fields['fullName']),
-    email: readRules(fields['email']),
-    notes: readRules(fields['notes']),
-  }
-  if (Object.keys(fields).length !== Object.keys(schema).length) {
-    throw new Error('Unexpected contact schema fields')
-  }
-  return schema
+  return new Map(Object.entries(value['fields']).map(([path, rules]) => [path, readRules(rules)]))
 }
 
 @Injectable({ providedIn: 'root' })
@@ -62,8 +107,23 @@ export class ContactApi {
     return readSchema(await firstValueFrom(this.http.get<unknown>(`${this.path}/schema`)))
   }
 
-  async save(submission: ContactSubmission): Promise<number> {
-    const result = await firstValueFrom(this.http.post<unknown>(this.path, submission))
+  async loadDraft(id: string): Promise<ContactSubmission | null> {
+    try {
+      const value = await firstValueFrom(this.http.get<unknown>(`${this.path}/drafts/${id}`))
+      if (!isDraft(value)) throw new Error('Invalid contact draft')
+      return value
+    } catch (error) {
+      if (error instanceof HttpErrorResponse && error.status === 404) return null
+      throw error
+    }
+  }
+
+  async saveDraft(id: string, submission: ContactSubmission) {
+    await firstValueFrom(this.http.put<void>(`${this.path}/drafts/${id}`, submission))
+  }
+
+  async save(submission: ContactSubmission, draftId: string): Promise<number> {
+    const result = await firstValueFrom(this.http.post<unknown>(this.path, submission, { params: { draftId } }))
     if (!isObject(result) || typeof result['id'] !== 'number') {
       throw new Error('Invalid saved contact ID')
     }
@@ -71,17 +131,26 @@ export class ContactApi {
   }
 }
 
-export function compileRule(rule: Rule): (value: string) => boolean {
+// Match String.isBlank() in Hibernate Validator and in the persistence mapper.
+export function isNonBlank(value: string): boolean {
+  const javaWhitespaceOnly = /^[\u0009-\u000d\u001c-\u0020\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]*$/u
+  return javaWhitespaceOnly.exec(value)?.[0] !== value
+}
+
+export function compileRule(rule: Rule): (value: unknown) => boolean {
   switch (rule.kind) {
-    case 'notBlank': {
-      // Hibernate Validator uses String.isBlank(), which follows Java's whitespace rules.
-      const javaWhitespaceOnly = /^[\u0009-\u000d\u001c-\u0020\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]*$/u
-      return (value) => javaWhitespaceOnly.exec(value)?.[0] !== value
+    case 'notBlank': return (value) => typeof value === 'string' && isNonBlank(value)
+    case 'notNull': return (value) => value != null
+    case 'min': return (value) => value == null || (typeof value === 'number' && Number.isInteger(value) && value >= rule.value)
+    case 'max': return (value) => value == null || (typeof value === 'number' && Number.isInteger(value) && value <= rule.value)
+    case 'size': return (value) => {
+      if (value == null) return true
+      const size = typeof value === 'string' || Array.isArray(value) ? value.length : isObject(value) ? Object.keys(value).length : -1
+      return size >= rule.min && size <= rule.max
     }
-    case 'size': return (value) => value.length >= rule.min && value.length <= rule.max
     case 'pattern': {
       const pattern = new RegExp(`^(?:${rule.regexp})$`)
-      return (value) => pattern.exec(value)?.[0] === value
+      return (value) => value == null || (typeof value === 'string' && pattern.exec(value)?.[0] === value)
     }
   }
 }

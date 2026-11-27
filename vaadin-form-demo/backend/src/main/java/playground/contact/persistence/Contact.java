@@ -1,11 +1,22 @@
 package playground.contact.persistence;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.CollectionTable;
+import jakarta.persistence.ElementCollection;
+import jakarta.persistence.Embeddable;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.MapKeyColumn;
+import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
 
 @Entity
 @Table(name = "contacts")
@@ -23,16 +34,71 @@ public class Contact {
     @Column(length = 2000)
     private String notes;
 
+    @Embedded
+    private Details details;
+
+    @Embedded
+    private Preferences preferences;
+
+    @ElementCollection
+    @CollectionTable(name = "contact_phones", joinColumns = @JoinColumn(name = "contact_id"))
+    @OrderColumn(name = "position")
+    private List<Phone> phones;
+
+    @ElementCollection
+    @CollectionTable(name = "contact_interests", joinColumns = @JoinColumn(name = "contact_id"))
+    @OrderColumn(name = "position")
+    @Column(name = "interest", nullable = false, length = 20)
+    private List<String> interests;
+
+    @ElementCollection
+    @CollectionTable(name = "contact_references", joinColumns = @JoinColumn(name = "contact_id"))
+    @MapKeyColumn(name = "reference_kind", length = 20)
+    @Column(name = "reference_value", nullable = false, length = 80)
+    private Map<String, String> references;
+
     protected Contact() {
     }
 
-    public Contact(String fullName, String email, String notes) {
+    public Contact(String fullName, String email, String notes, Details details, Preferences preferences,
+                   List<Phone> phones, List<String> interests, Map<String, String> references) {
         this.fullName = fullName;
         this.email = email;
         this.notes = notes;
+        this.details = details;
+        this.preferences = preferences;
+        this.phones = phones;
+        this.interests = interests;
+        this.references = references;
     }
 
     public Long getId() {
         return id;
+    }
+
+    @Embeddable
+    public record Details(
+            @Column(length = 120) String organization,
+            @Column(name = "mailing_street", length = 160) String street,
+            @Column(name = "mailing_city", length = 100) String city,
+            @Column(name = "mailing_postal_code", length = 20) String postalCode
+    ) {
+    }
+
+    @Embeddable
+    public record Preferences(
+            @Column(name = "preferred_channel", length = 10) String preferredChannel,
+            @Column(name = "contact_window", length = 10) String contactWindow,
+            @Column(name = "email_updates") Boolean emailUpdates,
+            @Column(name = "follow_up_date") LocalDate followUpDate,
+            @Column(name = "contact_priority") Integer priority
+    ) {
+    }
+
+    @Embeddable
+    public record Phone(
+            @Column(name = "phone_type", nullable = false, length = 10) String type,
+            @Column(name = "phone_number", nullable = false, length = 24) String number
+    ) {
     }
 }

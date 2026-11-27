@@ -7,6 +7,7 @@ import { basename, delimiter, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
+import { contactColumns, exerciseForm, fields, schemaPaths } from './scenarios.mjs'
 
 const backend = fileURLToPath(new URL('../../../../vaadin-form-demo/backend/', import.meta.url))
 const frontend = fileURLToPath(new URL('../../../../vaadin-form-demo/frontend/', import.meta.url))
@@ -14,30 +15,18 @@ const readRows = fileURLToPath(new URL('./ReadRows.java', import.meta.url))
 const classpathFile = 'target/contact-binding-classpath.txt'
 const javaBin = process.platform === 'win32' ? 'java.exe' : 'java'
 const java = process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin', javaBin) : javaBin
-const fields = [
-  { path: 'fullName', label: 'Full name', column: 'full_name' },
-  { path: 'email', label: 'Email', column: 'email' },
-  { path: 'notes', label: 'Notes', column: 'notes' },
-  { path: 'details.organization', label: 'Organization', column: 'organization' },
-  { path: 'details.mailingAddress.street', label: 'Street address', column: 'mailing_street' },
-  { path: 'details.mailingAddress.city', label: 'City', column: 'mailing_city' },
-  { path: 'details.mailingAddress.postalCode', label: 'Postal code', column: 'mailing_postal_code' },
-]
-const outerFields = fields.filter(({ path }) => !path.startsWith('details.'))
-const modalFields = fields.filter(({ path }) => path.startsWith('details.'))
-const inputs = 'input:not([type=hidden]):visible, textarea:visible, select:visible, [contenteditable=true]:visible'
 
 function launch(command, args, options = {}) {
   const child = spawn(command, args, { ...options, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
   for (const stream of [child.stdout, child.stderr]) {
-    stream.setEncoding('utf8').on('data', (chunk) => { output = (output + chunk).slice(-16000) })
+    stream.setEncoding('utf8').on('data', (chunk) => { output += chunk })
   }
   const finished = new Promise((resolve) => {
     child.on('error', (error) => resolve({ success: false, output: error.message }))
     child.on('close', (code) => resolve({ success: code === 0, output }))
   })
-  return { child, finished, output: () => output }
+  return { child, finished, output: () => output.slice(-16000) }
 }
 
 async function run(command, args, options) {
@@ -71,73 +60,39 @@ async function fetchWhenReady(url, service) {
   throw new Error(`Could not start ${url}\n${service.output()}`)
 }
 
-function sentinel({ path, column }, variant) {
-  return path === 'email' ? `email-${variant}@example.test` : `${column.replace(/^mailing_/, '')}-${variant}`
-}
-
-async function fillFields(scope, assignedFields, values, description) {
-  assert.equal(await scope.locator(inputs).count(), assignedFields.length, `${description} input count`)
-  for (const field of assignedFields) {
-    const input = scope.getByLabel(field.label, { exact: true })
-    assert.equal(await input.count(), 1, `${description} ${field.path} input count`)
-    await input.fill(values.get(field.path))
-  }
-}
-
-async function exerciseForm(browser, origin, name, selector, saves) {
-  const page = await browser.newPage()
-  try {
-    await page.goto(origin)
-    const form = page.locator(selector)
-    const addDetails = form.getByRole('button', { name: 'Add contact details' })
-    const save = form.getByRole('button', { name: 'Save contact' })
-    const dialog = page.getByRole('dialog', { name: 'Contact details' })
-    const apply = dialog.getByRole('button', { name: 'Apply changes' })
-    const confirmation = form.getByText(/^Saved contact #\d+\.$/)
-
-    const cases = [
-      { description: 'all fields at baseline', useDetails: true },
-      ...fields.map(({ path }) => ({ description: `vary ${path}`, useDetails: true, changed: path })),
-      { description: 'omit details', useDetails: false },
-    ]
-    for (const { description, useDetails, changed } of cases) {
-      const test = `${name}, ${description}`
-      const values = new Map(fields.map((field) => [field.path, sentinel(field, field.path === changed ? 'b' : 'a')]))
-      await addDetails.waitFor({ timeout: 60000 })
-      await fillFields(form, outerFields, values, `${test}, outer form`)
-      if (useDetails) {
-        await addDetails.click()
-        await apply.waitFor()
-        await fillFields(dialog, modalFields, values, `${test}, modal`)
-        await apply.click()
-        await apply.waitFor({ state: 'hidden' })
-      }
-      await save.click()
-      const saved = saves.length === 0 ? confirmation : confirmation.filter({ hasNotText: `#${saves.at(-1).id}.` })
-      const id = Number((await saved.innerText()).match(/#(\d+)/)[1])
-      saves.push({ id, test, values, useDetails })
-    }
-  } finally {
-    await page.close()
-  }
-}
-
 async function verifyRows(jars, database, saves) {
   const h2 = jars.find((jar) => /^h2-.+\.jar$/.test(basename(jar)))
   assert.ok(h2, 'H2 driver in backend classpath')
-  const columns = fields.map(({ column }) => column).join(', ')
+  const columns = contactColumns.map(({ column }) => column).join(', ')
   const result = await run(java, ['-cp', h2, readRows, `${database};IFEXISTS=TRUE;ACCESS_MODE_DATA=r`,
-    `SELECT id, ${columns} FROM contacts ORDER BY id`])
-  const rows = new Map(result.split(/\r?\n/).filter(Boolean).map((line) => {
-    const [id, ...values] = line.split('\t')
-    return [Number(id), values.map((value) => value === '-' ? null : Buffer.from(value, 'base64').toString('utf8'))]
-  }))
-  assert.deepEqual([...rows.keys()], saves.map(({ id }) => id), 'Exactly one row per outer save')
-  for (const { id, test, values, useDetails } of saves) {
-    for (const [index, { path, column }] of fields.entries()) {
-      const expected = useDetails || !path.startsWith('details.') ? values.get(path) : null
-      assert.equal(rows.get(id)[index], expected, `${test}, row ${id}: ${path} → contacts.${column}`)
+    `SELECT id, ${columns} FROM contacts ORDER BY id`,
+    'SELECT contact_id, position, phone_type, phone_number FROM contact_phones ORDER BY contact_id, position',
+    'SELECT contact_id, position, interest FROM contact_interests ORDER BY contact_id, position',
+    'SELECT contact_id, reference_kind, reference_value FROM contact_references ORDER BY contact_id, reference_kind',
+    'SELECT COUNT(*) FROM contact_drafts'])
+  const tables = Array.from({ length: 5 }, () => new Map())
+  for (const line of result.split(/\r?\n/).filter(Boolean)) {
+    const [query, id, ...values] = line.split('\t')
+    const table = tables[Number(query)]
+    const contact = Number(id)
+    if (!table.has(contact)) table.set(contact, [])
+    table.get(contact).push(values.map((value) => value === '-' ? null : Buffer.from(value, 'base64').toString('utf8')))
+  }
+  const [contacts, phones, interests, references, draftCounts] = tables
+  assert.deepEqual([...draftCounts.keys()], [0], 'Successful saves remove the finished drafts')
+  assert.deepEqual([...contacts.keys()], saves.map(({ id }) => id), 'Exactly one row per outer save')
+  for (const { id, test, values, optional, storedPhones, storedInterests, storedReferences } of saves) {
+    const contact = contacts.get(id)
+    assert.equal(contact.length, 1, `${test} contact row ${id}`)
+    for (const [index, { path, column, kind }] of contactColumns.entries()) {
+      const value = optional && path.startsWith('details.') ? null : values.get(path)
+      const expected = value === null ? null : String(value)
+      const actual = kind === 'check' ? contact[0][index]?.toLowerCase() : contact[0][index]
+      assert.equal(actual, expected, `${test}, row ${id}: ${path} → contacts.${column}`)
     }
+    assert.deepEqual(phones.get(id) ?? [], storedPhones.map((phone, position) => [String(position), ...phone]), `${test}, row ${id}: ordered phones`)
+    assert.deepEqual(interests.get(id) ?? [], storedInterests.map((interest, position) => [String(position), interest]), `${test}, row ${id}: selected interests`)
+    assert.deepEqual(references.get(id) ?? [], storedReferences, `${test}, row ${id}: reference keys and values`)
   }
 }
 
@@ -161,9 +116,7 @@ try {
   })
   services.push(api)
   const schema = await (await fetchWhenReady(`${backendOrigin}/vaadin/api/contacts/schema`, api)).json()
-  const paths = Object.keys(schema.fields)
-  const leafPaths = paths.filter((path) => !paths.some((other) => other.startsWith(`${path}.`)))
-  assert.deepEqual(leafPaths.sort(), fields.map(({ path }) => path).sort(), 'DTO and verification field inventories')
+  assert.deepEqual(Object.keys(schema.fields).sort(), [...schemaPaths].sort(), 'DTO and verification field inventories')
 
   const proxy = join(scratch, 'proxy.json')
   await writeFile(proxy, JSON.stringify({ '/vaadin/**': { target: backendOrigin, ws: true } }))

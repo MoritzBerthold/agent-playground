@@ -1,27 +1,153 @@
 <form [formGroup]="form" (ngSubmit)="save()" novalidate>
   <fieldset [disabled]="!ready() || saving()">
-    @for (field of fields; track field.name) {
-      @let error = fieldError(field.name);
+    <div #tablist class="contact-tabs" role="tablist" aria-label="Contact sections">
+      @for (tab of tabs; track tab.id; let index = $index) {
+        <button type="button" role="tab" [id]="'angular-tab-' + tab.id"
+          [attr.aria-controls]="'angular-panel-' + tab.id" [attr.aria-selected]="activeTab() === tab.id"
+          [attr.tabindex]="activeTab() === tab.id ? 0 : -1" (click)="activeTab.set(tab.id)"
+          (keydown)="navigateTabs($event, index, tablist)">{{ tab.label }}</button>
+      }
+    </div>
+
+    <div class="field-list" role="tabpanel" id="angular-panel-profile" aria-labelledby="angular-tab-profile"
+      [hidden]="activeTab() !== 'profile'">
+      <contact-text-fields [marks]="marks()" [fields]="profileFields" [requiredFields]="requiredFields()" />
+      <button type="button" class="secondary" aria-haspopup="dialog" (click)="openDetails(detailsDialog)">
+        {{ form.controls.details.value ? 'Edit contact details' : 'Add contact details' }}
+      </button>
+    </div>
+
+    <div class="field-list" role="tabpanel" id="angular-panel-reachability" aria-labelledby="angular-tab-reachability"
+      [hidden]="activeTab() !== 'reachability'">
+      <contact-text-fields [marks]="marks()" [fields]="emailFields" [requiredFields]="requiredFields()" />
+      @for (row of phones.controls; track row; let index = $index) {
+        @let typeId = 'angular-phone-type-' + index;
+        @let numberId = 'angular-phone-number-' + index;
+        @let typeError = fieldError(row.controls.type);
+        @let numberError = fieldError(row.controls.number);
+        <fieldset class="phone-row">
+          <legend>Phone {{ index + 1 }}</legend>
+          <div class="field">
+            <label [for]="typeId">Phone type</label>
+            <select [id]="typeId" [formControl]="row.controls.type" [attr.aria-invalid]="typeError ? true : null"
+              [attr.aria-describedby]="typeError ? typeId + '-error' : null">
+              @for (type of phoneTypes; track type.value) {
+                <option [value]="type.value">{{ type.label }}</option>
+              }
+            </select>
+            @if (marks().get('phones.' + index + '.type'); as source) { <span class="change-source" [attr.data-source]="source">Changed by {{ source }}</span> }
+            @if (typeError) { <p class="field-error" [id]="typeId + '-error'">{{ typeError }}</p> }
+          </div>
+          <div class="field">
+            <label [for]="numberId">Phone number</label>
+            <input [id]="numberId" type="tel" autocomplete="tel" [formControl]="row.controls.number"
+              [attr.aria-required]="requiredFields().has('phones[].number') || null"
+              [attr.aria-invalid]="numberError ? true : null" [attr.aria-describedby]="numberError ? numberId + '-error' : null">
+            @if (marks().get('phones.' + index + '.number'); as source) { <span class="change-source" [attr.data-source]="source">Changed by {{ source }}</span> }
+            @if (numberError) { <p class="field-error" [id]="numberId + '-error'">{{ numberError }}</p> }
+          </div>
+          @if (fieldError(row); as error) { <p role="alert">{{ error }}</p> }
+          <button type="button" class="secondary" [attr.aria-label]="'Remove phone ' + (index + 1)"
+            (click)="phones.removeAt(index)">Remove phone</button>
+        </fieldset>
+      }
+      @if (fieldError(phones); as error) { <p role="alert">{{ error }}</p> }
+      <button type="button" class="secondary" [disabled]="phones.length >= phoneLimit()" (click)="addPhone()">Add phone</button>
+    </div>
+
+    <div class="field-list" role="tabpanel" id="angular-panel-preferences" aria-labelledby="angular-tab-preferences"
+      [hidden]="activeTab() !== 'preferences'">
+      @let channelError = fieldError(preferences.preferredChannel);
       <div class="field">
-        <label [for]="'angular-' + field.name">{{ field.label }}</label>
-        @if (field.input === 'textarea') {
-          <textarea [id]="'angular-' + field.name" [formControlName]="field.name"
-            [attr.aria-invalid]="error ? true : null"
-            [attr.aria-describedby]="error ? 'error-' + field.name : null"></textarea>
-        } @else {
-          <input [id]="'angular-' + field.name" [formControlName]="field.name" type="text"
-            [attr.autocomplete]="field.autocomplete"
-            [attr.inputmode]="field.input === 'email' ? 'email' : null"
-            [attr.aria-required]="requiredFields().has(field.name) || null"
-            [attr.aria-invalid]="error ? true : null"
-            [attr.aria-describedby]="error ? 'error-' + field.name : null">
-        }
-        @if (error) {
-          <p class="field-error" [id]="'error-' + field.name">{{ error }}</p>
-        }
+        <label for="angular-channel">Preferred channel</label>
+        <select id="angular-channel" [formControl]="preferences.preferredChannel" [attr.aria-invalid]="channelError ? true : null"
+          [attr.aria-describedby]="channelError ? 'angular-channel-error' : null">
+          @for (channel of channels; track channel.value) {
+            <option [value]="channel.value">{{ channel.label }}</option>
+          }
+        </select>
+        @if (marks().get('preferences.preferredChannel'); as source) { <span class="change-source" [attr.data-source]="source">Changed by {{ source }}</span> }
+        @if (channelError) { <p class="field-error" id="angular-channel-error">{{ channelError }}</p> }
       </div>
-    }
-    <button type="submit">Save contact</button>
+      @let windowError = fieldError(preferences.contactWindow);
+      <fieldset class="choice-list" [attr.aria-describedby]="windowError ? 'angular-window-error' : null">
+        <legend>Best time to contact</legend>
+        @for (window of windows; track window.value) {
+          <label><input type="radio" name="contact-window" [value]="window.value" [formControl]="preferences.contactWindow"> {{ window.label }}</label>
+        }
+        @if (marks().get('preferences.contactWindow'); as source) { <span class="change-source" [attr.data-source]="source">Changed by {{ source }}</span> }
+        @if (windowError) { <p class="field-error" id="angular-window-error">{{ windowError }}</p> }
+      </fieldset>
+      <label class="check-label"><input type="checkbox" [formControl]="preferences.emailUpdates"> Receive email updates</label>
+      @if (marks().get('preferences.emailUpdates'); as source) { <span class="change-source" [attr.data-source]="source">Changed by {{ source }}</span> }
+      @if (fieldError(preferences.emailUpdates); as error) { <p role="alert">{{ error }}</p> }
+      @let dateError = fieldError(preferences.followUpDate);
+      <div class="field">
+        <label for="angular-follow-up">Follow-up date</label>
+        <input id="angular-follow-up" type="date" [formControl]="preferences.followUpDate" [attr.aria-invalid]="dateError ? true : null"
+          [attr.aria-describedby]="dateError ? 'angular-follow-up-error' : null">
+        @if (marks().get('preferences.followUpDate'); as source) { <span class="change-source" [attr.data-source]="source">Changed by {{ source }}</span> }
+        @if (dateError) { <p class="field-error" id="angular-follow-up-error">{{ dateError }}</p> }
+      </div>
+      @let priorityError = fieldError(preferences.priority);
+      <div class="field">
+        <label for="angular-priority">Priority (1–5)</label>
+        <input id="angular-priority" type="number" [formControl]="preferences.priority" [attr.aria-invalid]="priorityError ? true : null"
+          [attr.aria-describedby]="priorityError ? 'angular-priority-error' : null">
+        @if (marks().get('preferences.priority'); as source) { <span class="change-source" [attr.data-source]="source">Changed by {{ source }}</span> }
+        @if (priorityError) { <p class="field-error" id="angular-priority-error">{{ priorityError }}</p> }
+      </div>
+      @let interestsError = fieldError(preferences.interests);
+      <fieldset class="choice-list" [attr.aria-describedby]="interestsError ? 'angular-interests-error' : null">
+        <legend>Interests</legend>
+        @for (interest of interestOptions; track interest.value) {
+          <label><input type="checkbox" [formControl]="preferences.interests.controls[interest.value]"> {{ interest.label }}</label>
+          @if (marks().get('preferences.interests.' + interest.value); as source) { <span class="change-source" [attr.data-source]="source">Changed by {{ source }}</span> }
+        }
+        @if (interestsError) { <p class="field-error" id="angular-interests-error">{{ interestsError }}</p> }
+      </fieldset>
+    </div>
+
+    <div class="field-list" role="tabpanel" id="angular-panel-references" aria-labelledby="angular-tab-references"
+      [hidden]="activeTab() !== 'references'">
+      <contact-text-fields [marks]="marks()" [fields]="referenceFields" />
+      @if (fieldError(form.controls.references); as error) { <p role="alert">{{ error }}</p> }
+    </div>
+
+    <div class="form-actions">
+      <button type="button" class="secondary" [disabled]="!canUndo()" (click)="undo()">Undo change</button>
+      <button type="submit">Save contact</button>
+    </div>
   </fieldset>
   <p [attr.role]="status().kind === 'error' ? 'alert' : 'status'">{{ status().message }}</p>
+  <p role="status">{{ draftStatus() }}</p>
 </form>
+
+<form data-contact-chat (submit)="$event.preventDefault(); simulateChat(chatField.value, chatMessage)">
+  <fieldset [disabled]="!ready() || saving()">
+    <label for="angular-chat-field">Field to update</label>
+    <select id="angular-chat-field" #chatField>
+      <option value="notes">Notes</option>
+      <option value="fullName">Full name</option>
+      <option value="email">Email</option>
+    </select>
+    <label for="angular-chat-message">Simulated AI chat</label>
+    <input id="angular-chat-message" #chatMessage maxlength="2000" required>
+    <button type="submit" class="secondary">Send to AI chat</button>
+    @if (chatReply()) { <p role="status">AI patch: <code>{{ chatReply() }}</code></p> }
+  </fieldset>
+</form>
+
+<dialog #detailsDialog aria-labelledby="angular-details-title">
+  <h2 id="angular-details-title">Contact details</h2>
+  <form [formGroup]="detailsForm" (ngSubmit)="applyDetails(detailsDialog)" novalidate>
+    <fieldset>
+      <contact-text-fields [marks]="marks()" [fields]="detailFields" [requiredFields]="requiredFields()" />
+      @if (fieldError(detailsForm.controls.mailingAddress); as error) { <p role="alert">{{ error }}</p> }
+      <div class="form-actions">
+        <button type="button" class="secondary" (click)="detailsDialog.close()">Cancel</button>
+        <button type="submit">Apply changes</button>
+      </div>
+    </fieldset>
+  </form>
+</dialog>

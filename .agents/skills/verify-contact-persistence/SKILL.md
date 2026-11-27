@@ -5,7 +5,7 @@ description: Verify that every bound input in the Angular and Vaadin contact for
 
 # Verify contact persistence
 
-Every valid value assigned to a bound contact input and applied if it is in the modal must reach its corresponding H2 column when **Save contact** succeeds. A broken binding or mapper can show a saved contact ID after losing part of the submission.
+Every valid bound value in the contact draft must reach its H2 column, list position, or map entry when **Save contact** succeeds. Modal edits become part of the draft when the user applies them. A broken binding or mapper can show a saved contact ID after losing part of the submission.
 
 ## Run the check
 
@@ -23,20 +23,20 @@ Run the verifier with no servers required.
 node .agents/skills/verify-contact-persistence/scripts/verify.mjs
 ```
 
-Expect `Verified 7 bound inputs in both forms across 18 committed rows.` The command starts its own loopback frontend and backend, saves to a temporary Flyway-managed H2 database, reads committed rows through JDBC, and cleans up. Angular submits through HTTP and Vaadin calls the application service through the embedded form. Playwright and JDBC exercise the actual bindings and transaction across both frameworks without modeling how either framework implements data binding.
+Expect `Verified 21 bound inputs in both forms across 48 committed rows.` The command starts its own loopback frontend and backend, saves to a temporary Flyway-managed H2 database, reads committed rows through JDBC, and cleans up. Angular submits through HTTP and Vaadin calls the application service through the embedded form.
 
 ## Scope and failures
 
-The verifier reconciles its independent label, DTO path, and column inventory with the schema's leaf paths and the visible inputs in each form and modal. For each frontend it runs one baseline with every field, a separate case changing each field to its second distinguishable value, and one save with the optional details omitted. It checks all seven columns in each committed row and matches row IDs to the outer save confirmations. All input values in this bound are short, valid ASCII strings that survive the service's normalization. The claim covers each rendered field with those assignments, one change at a time. Arbitrary strings, simultaneous changes to several baseline values, rejected drafts, and overlapping saves are outside this bound.
+The verifier compares its expected field inventory with the DTO schema and the visible inputs in every tab and the modal. In each frontend it saves a baseline with two phones, varies one bound input at a time, then saves with optional data omitted and with phones removed. It tests the four-phone limit and checks that a priority error prevents a save and opens the Preferences tab. It also applies a simulated AI edit, reloads its draft, undoes the edit, and checks that a successful save clears the source markers, undo history, and draft row. It matches outer save confirmations to H2 row IDs and checks scalar columns, exact phone and interest order, and reference keys and values. The bound uses fixed valid values for each input and one invalid priority. It covers two saved phone positions per contact and the supported reference keys.
 
-A column mismatch names the frontend, case, row ID, DTO path, and SQL column. Trace that path from the input to the modal draft and outer DTO, then through `ContactService.toContact` and the entity mapping. If an inventory assertion fails, inspect the rendered controls and DTO metadata before changing the label-to-column expectations. For an intentional field change, update the `fields` table in [verify.mjs](scripts/verify.mjs) using the intended mapping, with distinguishable values that satisfy the DTO rules.
+A mismatch names the frontend, case, row ID, and affected field or collection. Trace the value from the input through the DTO, `ContactService.toContact`, and the entity mapping. For an inventory failure, inspect the rendered controls and DTO metadata before changing the expected mapping. When adding a field, declare its label, DTO path, intended destination, and two distinguishable values in the appropriate fixture. [Browser scenarios](scripts/scenarios.mjs)
 
 In a scratch copy of the covered source, replace `address.city().strip()` with `address.street().strip()` in `ContactService.toContact`. A browser can apply `city-a`, save the outer form, and receive a contact ID while `contacts.mailing_city` contains `street-a`. The verifier must report that mismatch. Restore the scratch source and rerun the same command.
 
 ## Keep the check in sync
 
-- [Angular contact form](../../../vaadin-form-demo/frontend/src/contact-form.ts) and [template](../../../vaadin-form-demo/frontend/src/contact-form.html) cover reactive bindings, `applyDetails`, and `save`. [ContactApi](../../../vaadin-form-demo/frontend/src/contact-api.ts) covers the schema and outer POST.
-- [Vaadin ContactForm](../../../vaadin-form-demo/backend/src/main/java/playground/contact/ui/ContactForm.java) covers the record binders, `applyDetails`, and `saveContact`.
+- Angular covers tabbed reactive bindings, `applyDetails`, and the outer `save`. [Contact form](../../../vaadin-form-demo/frontend/src/contact-form.ts) · [Template](../../../vaadin-form-demo/frontend/src/contact-form.html) · [ContactApi](../../../vaadin-form-demo/frontend/src/contact-api.ts)
+- Vaadin covers tabbed binders, phone row lifecycle, `applyDetails`, and `saveContact`. [ContactForm](../../../vaadin-form-demo/backend/src/main/java/playground/contact/ui/ContactForm.java) · [ContactPhoneList](../../../vaadin-form-demo/backend/src/main/java/playground/contact/ui/ContactPhoneList.java)
 - [ContactSubmission](../../../vaadin-form-demo/backend/src/main/java/playground/contact/application/ContactSubmission.java), [ContactSchema](../../../vaadin-form-demo/backend/src/main/java/playground/contact/api/ContactSchema.java), and [ContactController](../../../vaadin-form-demo/backend/src/main/java/playground/contact/api/ContactController.java) cover the nested DTO, leaf inventory, and HTTP save entry point.
 - [ContactService](../../../vaadin-form-demo/backend/src/main/java/playground/contact/application/ContactService.java), [Contact](../../../vaadin-form-demo/backend/src/main/java/playground/contact/persistence/Contact.java), and [Flyway migrations](../../../vaadin-form-demo/backend/src/main/resources/db/migration) cover validation, mapping, transaction, and stored columns.
 

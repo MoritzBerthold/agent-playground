@@ -64,19 +64,82 @@ fieldset {
   gap: 0.25rem;
 }
 
+.field-list {
+  display: grid;
+  gap: 0.85rem;
+  min-inline-size: 0;
+}
+
+.field-list[hidden] {
+  display: none;
+}
+
 .field label {
   font-size: 0.875rem;
   font-weight: 600;
 }
 
-input,
-textarea {
+input:not([type='checkbox'], [type='radio']),
+textarea,
+select {
   box-sizing: border-box;
   width: 100%;
   padding: 0.5rem 0.625rem;
   border: 1px solid #a7b5c1;
   border-radius: 0.375rem;
   font: inherit;
+}
+
+.contact-tabs {
+  display: flex;
+  gap: 0.25rem;
+  max-inline-size: 100%;
+  overflow-x: auto;
+  border-bottom: 1px solid #d9e2e9;
+}
+
+.contact-tabs button {
+  flex: none;
+  padding: 0.5rem 0.55rem;
+  border-bottom: 2px solid transparent;
+  border-radius: 0.25rem 0.25rem 0 0;
+  background: transparent;
+  color: #475b6c;
+  font-size: 0.875rem;
+}
+
+.contact-tabs button[aria-selected='true'] {
+  border-bottom-color: #145aa3;
+  color: #145aa3;
+}
+
+.contact-tabs button:focus-visible {
+  outline-offset: -3px;
+}
+
+.phone-row {
+  border: 1px solid #d9e2e9;
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+}
+
+.phone-row legend,
+.choice-list legend {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.choice-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.875rem;
+}
+
+.choice-list label,
+.check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
 }
 
 textarea {
@@ -99,6 +162,30 @@ button:disabled {
   opacity: 0.65;
 }
 
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+}
+
+button.secondary {
+  background: #e8f0f8;
+  color: #154575;
+}
+
+dialog {
+  box-sizing: border-box;
+  width: min(28rem, calc(100% - 2rem));
+  border: 1px solid #d9e2e9;
+  border-radius: 0.75rem;
+  padding: clamp(1rem, 4vw, 2rem);
+  color: inherit;
+}
+
+dialog::backdrop {
+  background: rgb(22 38 53 / 55%);
+}
+
 form > p:not(:empty) {
   margin-top: 0.75rem;
 }
@@ -110,4 +197,18 @@ form > p:not(:empty) {
 [role='alert'],
 .field-error {
   color: #a02632;
+}
+
+[data-contact-chat] {
+  margin-top: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.change-source {
+  color: #78420c;
+  font-size: 0.875rem;
+}
+
+.change-source[data-source="AI chat"] {
+  color: #5834a3;
 }
