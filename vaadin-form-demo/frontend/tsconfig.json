@@ -5,6 +5,7 @@
     "moduleResolution": "bundler",
     "experimentalDecorators": true,
     "strict": true,
+    "allowJs": true,
     "isolatedModules": true,
     "skipLibCheck": true
   },

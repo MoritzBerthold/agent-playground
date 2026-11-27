@@ -1,0 +1,185 @@
+vaadin-vertical-layout {
+  --vaadin-vertical-layout-gap: var(--contact-gap, 0.85rem);
+}
+
+vaadin-tabsheet {
+  border: 0;
+  border-radius: 0;
+}
+
+vaadin-tabsheet::part(content) {
+  padding: var(--contact-gap, 0.85rem) 0 0;
+  border: 0;
+  background: transparent;
+}
+
+vaadin-tabsheet::part(tabs-container) {
+  border-bottom: 1px solid var(--contact-line, #d9e2e9);
+  padding: 0;
+}
+
+vaadin-tabsheet vaadin-tabs::part(tabs) {
+  gap: 0.25rem;
+}
+
+vaadin-tabsheet vaadin-tab {
+  min-height: 0;
+  padding: 0.5rem 0.55rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0.25rem 0.25rem 0 0;
+  background: transparent;
+  color: var(--contact-muted, #475b6c);
+  font: 600 0.875rem system-ui, sans-serif;
+}
+
+vaadin-tabsheet vaadin-tab[selected] {
+  border-bottom-color: var(--contact-primary, #145aa3);
+  color: var(--contact-primary, #145aa3);
+}
+
+vaadin-tabsheet vaadin-tab::before,
+vaadin-tabsheet vaadin-tab::after {
+  display: none;
+}
+
+:is(vaadin-text-field, vaadin-text-area, vaadin-select, vaadin-date-picker, vaadin-integer-field,
+    vaadin-checkbox, vaadin-checkbox-group, vaadin-radio-group) {
+  padding-block: 0;
+  font-family: inherit;
+  color: var(--contact-ink, #162635);
+}
+
+::part(label) {
+  font: 600 0.875rem system-ui, sans-serif;
+  color: var(--contact-ink, #162635);
+}
+
+:is(vaadin-text-field, vaadin-text-area, vaadin-select, vaadin-date-picker, vaadin-integer-field)::part(label) {
+  margin: 0 0 0.25rem;
+  padding: 0;
+}
+
+::part(input-field) {
+  box-sizing: border-box;
+  min-height: 2.5rem;
+  border: 1px solid var(--contact-input-line, #a7b5c1);
+  border-radius: var(--contact-radius, 0.375rem);
+  background: #fff;
+  box-shadow: none;
+  color: var(--contact-ink, #162635);
+  font: inherit;
+}
+
+vaadin-text-area::part(input-field) {
+  min-height: 4.25rem;
+}
+
+[invalid]::part(input-field) {
+  border-color: var(--contact-error, #a02632);
+}
+
+[role='alert'],
+::part(error-message) {
+  color: var(--contact-error, #a02632);
+}
+
+[data-change-source='You']::part(helper-text) {
+  color: #78420c;
+}
+
+[data-change-source='AI chat']::part(helper-text) {
+  color: #5834a3;
+}
+
+vaadin-checkbox::part(label),
+vaadin-radio-button::part(label) {
+  font: inherit;
+}
+
+fieldset {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--contact-line, #d9e2e9);
+  border-radius: 0.5rem;
+}
+
+legend {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+vaadin-button {
+  box-sizing: border-box;
+  min-height: 0;
+  margin: 0;
+  padding: 0.5rem 0.875rem;
+  border: 0;
+  border-radius: var(--contact-radius, 0.375rem);
+  background: var(--contact-secondary, #e8f0f8);
+  box-shadow: none;
+  color: var(--contact-secondary-ink, #154575);
+  font: 600 1rem system-ui, sans-serif;
+  line-height: normal;
+}
+
+vaadin-button::part(label) {
+  font: inherit;
+  color: inherit;
+}
+
+vaadin-button[theme~='primary'] {
+  background: var(--contact-primary, #145aa3);
+  color: #fff;
+}
+
+vaadin-button[disabled] {
+  opacity: 0.65;
+}
+
+.contact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+}
+
+.contact-status,
+[data-contact-chat] p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.contact-status:empty,
+[data-contact-chat] p:empty {
+  display: none;
+}
+
+vaadin-dialog {
+  --vaadin-dialog-padding: clamp(1rem, 4vw, 2rem);
+  --vaadin-dialog-border-color: var(--contact-line, #d9e2e9);
+  --vaadin-dialog-border-radius: 0.75rem;
+  --vaadin-dialog-title-font-size: 1.25rem;
+  --vaadin-dialog-shadow: none;
+}
+
+vaadin-dialog::part(overlay) {
+  box-sizing: border-box;
+  width: min(28rem, calc(100vw - 2rem));
+}
+
+vaadin-dialog::part(header) {
+  padding-bottom: 1rem;
+}
+
+vaadin-dialog::part(footer) {
+  justify-content: flex-start;
+  gap: 0.625rem;
+  padding-top: var(--contact-gap, 0.85rem);
+}
+
+vaadin-dialog::part(backdrop) {
+  background: rgb(22 38 53 / 55%);
+}

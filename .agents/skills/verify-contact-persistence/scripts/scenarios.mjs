@@ -133,12 +133,18 @@ export async function exerciseForm(browser, origin, name, selector, saves) {
       const test = `${name}, ${description}`
       const values = caseValues(changed, optional)
       await openTab(form, 'Profile')
-      await form.getByLabel('Full name', { exact: true }).waitFor()
+      const fullName = form.getByRole('textbox', { name: 'Full name', exact: true })
+      await fullName.waitFor()
       await checkInventory(form, profile, `${test} Profile`)
       await fillFields(page, form, profile, values)
+      if (name === 'Vaadin') {
+        await form.locator('vaadin-text-field[data-change-source="You"]')
+          .getByRole('textbox', { name: 'Full name', exact: true }).waitFor()
+      }
       if (description === 'all fields at baseline') {
-        const notes = form.getByLabel('Notes', { exact: true })
+        const notes = form.getByRole('textbox', { name: 'Notes', exact: true })
         const undo = form.getByRole('button', { name: 'Undo change' })
+        const redo = form.getByRole('button', { name: 'Redo change' })
         const marker = (source) => name === 'Angular'
           ? notes.locator('..').getByText('Changed by ' + source, { exact: true })
           : form.locator('vaadin-text-area[data-change-source="' + source + '"]')
@@ -147,7 +153,7 @@ export async function exerciseForm(browser, origin, name, selector, saves) {
         await form.getByRole('button', { name: 'Send to AI chat' }).click()
         await marker('AI chat').waitFor()
         assert.equal(await notes.inputValue(), 'Suggested by chat', 'AI patch overlays notes')
-        assert.equal(await form.getByLabel('Full name', { exact: true }).inputValue(), values.get('fullName'))
+        assert.equal(await fullName.inputValue(), values.get('fullName'))
         await form.getByText('Draft saved.', { exact: true }).waitFor()
         await page.reload()
         await form.getByText('Draft restored.', { exact: true }).waitFor()
@@ -156,6 +162,21 @@ export async function exerciseForm(browser, origin, name, selector, saves) {
         await undo.click()
         await marker('You').waitFor()
         assert.equal(await notes.inputValue(), values.get('notes'), 'Undo restores the user value after reload')
+        await form.getByText('Draft saved.', { exact: true }).waitFor()
+        await page.reload()
+        await form.getByText('Draft restored.', { exact: true }).waitFor()
+        await redo.click()
+        await marker('AI chat').waitFor()
+        assert.equal(await notes.inputValue(), 'Suggested by chat', 'Redo restores the AI edit after reload')
+        await undo.click()
+        await marker('You').waitFor()
+        await notes.fill('')
+        await notes.blur()
+        await marker('You').waitFor({ state: 'hidden' })
+        assert.equal(await redo.isEnabled(), false, 'A new edit clears redo history')
+        await undo.click()
+        await marker('You').waitFor()
+        assert.equal(await notes.inputValue(), values.get('notes'), 'Undo preserves the new history branch')
       }
       if (!optional) {
         await addDetails.click()
@@ -178,6 +199,10 @@ export async function exerciseForm(browser, origin, name, selector, saves) {
 
       await openTab(form, 'Reachability')
       await fillFields(page, form, [email], values)
+      if (name === 'Vaadin') {
+        await form.locator('vaadin-text-field[data-change-source="You"]')
+          .getByRole('textbox', { name: 'Email', exact: true }).waitFor()
+      }
       if (optional) await checkInventory(form, [email], `${test} Reachability`)
       else await editPhones(page, form, test, values, extraRow)
 
@@ -225,6 +250,7 @@ export async function exerciseForm(browser, origin, name, selector, saves) {
       const id = Number(message.match(/#(\d+)/)[1])
       assert.equal(await form.locator('.change-source, [data-change-source]').count(), 0, 'Save clears change indicators')
       assert.equal(await form.getByRole('button', { name: 'Undo change' }).isEnabled(), false, 'Save clears undo history')
+      assert.equal(await form.getByRole('button', { name: 'Redo change' }).isEnabled(), false, 'Save clears redo history')
       const storedPhones = optional ? [] : phoneRows.map((row) => row.map(({ path }) => values.get(path)))
       if (extraRow) storedPhones.reverse()
       saves.push({ id, test, values, optional, storedPhones,

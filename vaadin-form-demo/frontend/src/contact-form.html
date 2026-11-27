@@ -115,7 +115,8 @@
     </div>
 
     <div class="form-actions">
-      <button type="button" class="secondary" [disabled]="!canUndo()" (click)="undo()">Undo change</button>
+      <button type="button" class="secondary" [disabled]="!canUndo()" (click)="stepHistory('undo')">Undo change</button>
+      <button type="button" class="secondary" [disabled]="!canRedo()" (click)="stepHistory('redo')">Redo change</button>
       <button type="submit">Save contact</button>
     </div>
   </fieldset>
@@ -125,14 +126,18 @@
 
 <form data-contact-chat (submit)="$event.preventDefault(); simulateChat(chatField.value, chatMessage)">
   <fieldset [disabled]="!ready() || saving()">
-    <label for="angular-chat-field">Field to update</label>
-    <select id="angular-chat-field" #chatField>
-      <option value="notes">Notes</option>
-      <option value="fullName">Full name</option>
-      <option value="email">Email</option>
-    </select>
-    <label for="angular-chat-message">Simulated AI chat</label>
-    <input id="angular-chat-message" #chatMessage maxlength="2000" required>
+    <div class="field">
+      <label for="angular-chat-field">Field to update</label>
+      <select id="angular-chat-field" #chatField>
+        <option value="notes">Notes</option>
+        <option value="fullName">Full name</option>
+        <option value="email">Email</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="angular-chat-message">Simulated AI chat</label>
+      <input id="angular-chat-message" #chatMessage maxlength="2000" required>
+    </div>
     <button type="submit" class="secondary">Send to AI chat</button>
     @if (chatReply()) { <p role="status">AI patch: <code>{{ chatReply() }}</code></p> }
   </fieldset>

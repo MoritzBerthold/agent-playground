@@ -118,8 +118,6 @@ final class ContactPhoneList extends VerticalLayout {
             var fields = new VerticalLayout(type, number, removePhone);
             fields.setPadding(false);
             setContent(fields);
-            getStyle().set("box-sizing", "border-box").set("width", "100%").set("min-width", "0")
-                    .set("border", "1px solid #d9e2e9").set("border-radius", "0.5rem").set("margin", "0");
         }
     }
 }

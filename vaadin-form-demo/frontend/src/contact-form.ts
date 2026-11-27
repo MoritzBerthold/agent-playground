@@ -6,6 +6,7 @@ import {
   type Preferences, type ReferenceKind, type Rule,
 } from './contact-api'
 import { ContactTextFields, fieldError, type TextField } from './contact-text-fields'
+import { ContactHistory } from '../../backend/src/main/frontend/contact-history.js'
 
 type Source = 'You' | 'AI chat'
 type Patch = Partial<Omit<ContactSubmission, 'preferences'>> & { preferences?: Partial<Preferences> }
@@ -159,6 +160,7 @@ export class AngularContactForm {
 
   protected readonly marks = signal<ReadonlyMap<string, Source>>(new Map())
   protected readonly canUndo = signal(false)
+  protected readonly canRedo = signal(false)
   protected readonly draftStatus = signal('')
   protected readonly chatReply = signal('')
   private readonly draftKey = 'angular-contact-draft'
@@ -166,7 +168,7 @@ export class AngularContactForm {
   private draftId = sessionStorage.getItem(this.draftKey) ?? crypto.randomUUID()
   private baseline = fields(this.submission())
   private current = this.submission()
-  private history: Change[] = []
+  private readonly history = new ContactHistory<Change>()
   private applying = false
   private draftTimer?: ReturnType<typeof setTimeout>
   private draftWrite = Promise.resolve()
@@ -330,13 +332,13 @@ export class AngularContactForm {
     message.value = ''
   }
 
-  protected undo() {
-    const change = this.history.pop()
+  protected stepHistory(direction: 'undo' | 'redo') {
+    const change = this.history.step(direction)
     if (!change) return
     this.applyPatch(change.reverse)
     this.current = this.submission()
     this.marks.set(change.marks)
-    this.canUndo.set(this.history.length > 0)
+    this.updateHistoryButtons()
     this.scheduleDraft()
   }
 
@@ -354,10 +356,10 @@ export class AngularContactForm {
       if (updated.get(path) === this.baseline.get(path) || !updated.has(path)) marks.delete(path)
       else if (previous.get(path) !== updated.get(path)) marks.set(path, source)
     }
-    this.history.push({ reverse, marks: oldMarks })
+    this.history.record({ reverse, marks: oldMarks }, { reverse: reversePatch(next, this.current), marks })
     this.current = next
     this.marks.set(marks)
-    this.canUndo.set(true)
+    this.updateHistoryButtons()
     if (autosave) this.scheduleDraft()
   }
 
@@ -373,21 +375,41 @@ export class AngularContactForm {
     if (!isObject(data) || data['id'] !== this.draftId ||
         data['snapshot'] !== JSON.stringify([...fields(draft)]) || !Array.isArray(data['history'])) return
 
-    const history: Change[] = []
+    const marks = readMarks(data['marks'], draft)
+    const undo = this.restoreStack(data['history'], draft, marks, 'undo')
+    const redo = this.restoreStack(data['redo'] ?? [], draft, marks, 'redo')
+    if (!undo || !redo) return
+    this.history.restore(undo, redo)
+    this.marks.set(marks)
+    this.updateHistoryButtons()
+  }
+
+  private restoreStack(entries: unknown, draft: ContactSubmission, marks: ReadonlyMap<string, Source>,
+    direction: 'undo' | 'redo') {
+    if (!Array.isArray(entries)) return
+    const history: { undo: Change; redo: Change }[] = []
     let after = draft
-    const entries: unknown[] = data['history']
-    for (const entry of [...entries].reverse()) {
+    let afterMarks = marks
+    const storedEntries: readonly unknown[] = entries
+    for (const entry of [...storedEntries].reverse()) {
       if (!isObject(entry) || !isObject(entry['reverse'])) return
       const { preferences, ...values } = entry['reverse']
       if (preferences !== undefined && !isObject(preferences)) return
       const before: unknown = { ...after, ...values, preferences: { ...after.preferences, ...preferences } }
       if (!isDraft(before) || before.phones.length > this.phoneLimit()) return
-      history.push({ reverse: reversePatch(before, after), marks: readMarks(entry['marks'], before) })
+      const beforeMarks = readMarks(entry['marks'], before)
+      const change = { reverse: reversePatch(before, after), marks: beforeMarks }
+      const inverse = { reverse: reversePatch(after, before), marks: afterMarks }
+      history.push(direction === 'undo' ? { undo: change, redo: inverse } : { undo: inverse, redo: change })
       after = before
+      afterMarks = beforeMarks
     }
-    this.history = history.reverse()
-    this.marks.set(readMarks(data['marks'], draft))
-    this.canUndo.set(history.length > 0)
+    return history.reverse()
+  }
+
+  private updateHistoryButtons() {
+    this.canUndo.set(this.history.has('undo'))
+    this.canRedo.set(this.history.has('redo'))
   }
 
   private scheduleDraft() {
@@ -396,11 +418,14 @@ export class AngularContactForm {
     this.draftTimer = setTimeout(() => {
       const current = this.current
       const id = this.draftId
+      const entries = (direction: 'undo' | 'redo') =>
+        this.history.entries(direction).map(({ reverse, marks }) => ({ reverse, marks: [...marks] }))
       const journal = {
         id,
         snapshot: JSON.stringify([...fields(current)]),
         marks: [...this.marks()],
-        history: this.history.map(({ reverse, marks }) => ({ reverse, marks: [...marks] })),
+        history: entries('undo'),
+        redo: entries('redo'),
       }
       this.draftWrite = this.draftWrite.then(async () => {
         try {
@@ -409,7 +434,7 @@ export class AngularContactForm {
             sessionStorage.setItem(this.journalKey, JSON.stringify(journal))
           } catch {
             if (this.current === current) {
-              this.draftStatus.set('Draft saved. Browser storage could not keep the undo history for reload.')
+              this.draftStatus.set('Draft saved. Browser storage could not keep the edit history for reload.')
             }
             return
           }
@@ -469,9 +494,9 @@ export class AngularContactForm {
       sessionStorage.removeItem(this.journalKey)
       this.current = this.submission()
       this.baseline = fields(this.current)
-      this.history = []
+      this.history.restore([], [])
       this.marks.set(new Map())
-      this.canUndo.set(false)
+      this.updateHistoryButtons()
       this.draftStatus.set('')
       this.chatReply.set('')
       this.detailErrors.clear()

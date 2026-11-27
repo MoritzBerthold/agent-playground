@@ -9,9 +9,11 @@ import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.checkbox.CheckboxGroup;
+import com.vaadin.flow.component.dependency.JsModule;
 import com.vaadin.flow.component.datepicker.DatePicker;
 import com.vaadin.flow.component.dialog.Dialog;
 import com.vaadin.flow.component.html.Paragraph;
+import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.component.radiobutton.RadioButtonGroup;
 import com.vaadin.flow.component.select.Select;
@@ -44,6 +46,7 @@ import playground.contact.application.ContactSubmission.PhoneNumber;
 import playground.contact.application.ContactSubmission.Preferences;
 import playground.contact.application.ContactSubmission.ReferenceKind;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -52,8 +55,10 @@ import java.util.Set;
 import java.util.UUID;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
+@JsModule("./vaadin-contact-history.js")
 public class ContactForm extends VerticalLayout {
     private static final Logger logger = LoggerFactory.getLogger(ContactForm.class);
 
@@ -95,14 +100,14 @@ public class ContactForm extends VerticalLayout {
     private final Paragraph draftStatus = new Paragraph();
     private final Paragraph chatReply = new Paragraph();
     private final Button undo = new Button("Undo change", event ->
-            getElement().executeJs("""
-                    const change = this.contactUndo?.pop();
-                    if (change) this.$server.applyUndo(change.patch, change.marks);
-                    """));
+            getElement().executeJs("window.vaadinContactHistory.step(this, 'undo')"));
+    private final Button redo = new Button("Redo change", event ->
+            getElement().executeJs("window.vaadinContactHistory.step(this, 'redo')"));
     private UUID draftId = UUID.randomUUID();
     private JsonNode baseline;
     private JsonNode current;
     private int undoCount;
+    private int redoCount;
     private boolean applying;
 
     public ContactForm(ContactService contacts, Validator validator) {
@@ -138,7 +143,7 @@ public class ContactForm extends VerticalLayout {
         Button save = new Button("Save contact", event -> saveContact());
         save.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
         status.getElement().setAttribute("role", "status");
-        status.getStyle().set("margin", "0");
+        status.addClassName("contact-status");
         configureDetailsDialog();
         tabs.setWidthFull();
         profileTab = tabs.add("Profile", tabContent(fullName, notes, editDetails));
@@ -150,31 +155,37 @@ public class ContactForm extends VerticalLayout {
         resetPreferences();
         baseline = json.valueToTree(readValues());
         current = baseline;
-        undo.setEnabled(false);
+        updateHistoryButtons();
         draftStatus.getElement().setAttribute("role", "status");
+        draftStatus.addClassName("contact-status");
+        var chatField = new Select<String>();
+        chatField.setLabel("Field to update");
+        chatField.setWidthFull();
+        chatField.setItems("notes", "fullName", "email");
+        chatField.setItemLabelGenerator(field -> switch (field) {
+            case "fullName" -> "Full name";
+            case "email" -> "Email";
+            default -> "Notes";
+        });
+        chatField.setValue("notes");
         var chatInput = new TextField("Simulated AI chat");
         chatInput.setMaxLength(2000);
         chatInput.setWidthFull();
         chatReply.getElement().setAttribute("role", "status");
-        chatReply.getStyle().set("overflow-wrap", "anywhere");
-        var chat = tabContent(chatInput, new Button("Send to AI chat", event -> {
+        var chat = tabContent(chatField, chatInput, new Button("Send to AI chat", event -> {
             String message = chatInput.getValue().strip();
             if (message.isEmpty()) return;
-            ObjectNode patch = json.createObjectNode().put("notes", message);
+            ObjectNode patch = json.createObjectNode().put(chatField.getValue(), message);
             applyPatch(patch);
             recordChanges("AI chat");
             chatReply.setText("AI patch: " + patch);
             chatInput.clear();
         }), chatReply);
         chat.getElement().setAttribute("data-contact-chat", "");
-        add(tabs, undo, save, status, draftStatus, chat, detailsDialog);
-        getElement().executeJs("""
-                this.contactUndo = [];
-                const key = 'vaadin-contact-draft';
-                const id = sessionStorage.getItem(key) ?? crypto.randomUUID();
-                sessionStorage.setItem(key, id);
-                this.$server.restoreDraft(id, sessionStorage.getItem('vaadin-contact-edit-history') ?? '');
-                """);
+        var actions = new Div(undo, redo, save);
+        actions.addClassName("contact-actions");
+        add(tabs, actions, status, draftStatus, chat, detailsDialog);
+        getElement().executeJs("window.vaadinContactHistory.initialize(this)");
     }
 
     private <C extends Component & HasValue<?, ?>> void track(String path, C field) {
@@ -188,12 +199,10 @@ public class ContactForm extends VerticalLayout {
         String description = source == null ? null : "Changed by " + source;
         if (field instanceof HasHelper helper) helper.setHelperText(description);
         if (source == null) {
-            field.getStyle().remove("outline");
             field.getElement().removeAttribute("aria-description");
             field.getElement().removeAttribute("data-change-source");
             return;
         }
-        field.getStyle().set("outline", "2px solid " + ("AI chat".equals(source) ? "#5834a3" : "#78420c"));
         field.getElement().setAttribute("aria-description", description);
         field.getElement().setAttribute("data-change-source", source);
     }
@@ -261,13 +270,14 @@ public class ContactForm extends VerticalLayout {
         if (applying || current == null) return;
         JsonNode next = json.valueToTree(readValues());
         if (next.equals(current)) return;
-        ObjectNode patch = reversePatch(json, current, next);
-        getElement().executeJs("""
-                (this.contactUndo ??= []).push({ patch: $0, marks: $1 });
-                """, patch.toString(), json.writeValueAsString(marks));
-        undo.setEnabled(true);
-        undoCount++;
+        var previous = historyChange(reversePatch(json, current, next), json.valueToTree(marks));
         refreshMarks(source, next);
+        var forward = historyChange(reversePatch(json, next, current), json.valueToTree(marks));
+        getElement().executeJs("window.vaadinContactHistory.record(this, $0, $1)",
+                previous.toString(), forward.toString());
+        undoCount++;
+        redoCount = 0;
+        updateHistoryButtons();
         current = next;
         autosave();
     }
@@ -291,7 +301,7 @@ public class ContactForm extends VerticalLayout {
     @ClientCallable
     public void restoreDraft(String id, String journal) {
         try {
-            if (undoCount != 0) return;
+            if (undoCount != 0 || redoCount != 0) return;
             draftId = UUID.fromString(id);
             contacts.getDraft(draftId).ifPresent(draft -> {
                 applyPatch(json.valueToTree(draft));
@@ -309,46 +319,85 @@ public class ContactForm extends VerticalLayout {
         if (journal.isEmpty()) return false;
         try {
             JsonNode history = json.readTree(journal);
-            JsonNode restored = json.valueToTree(readValues());
-            JsonNode changes = history.path("changes");
+            ObjectNode restored = json.valueToTree(readValues());
             if (!draftId.toString().equals(history.path("id").asString()) ||
-                    !restored.toString().equals(history.path("snapshot").asString()) || !changes.isArray()) {
+                    !restored.toString().equals(history.path("snapshot").asString())) {
                 return false;
             }
-            for (JsonNode entry : changes) {
-                if (!entry.path("patch").isString() || !entry.path("marks").isString()) return false;
-            }
+            JsonNode restoredMarks = history.path("marks");
+            var undoEntries = restoreStack(history.path("changes"), restored, restoredMarks, "undo", "redo");
+            var redoEntries = restoreStack(history.has("redo") ? history.path("redo") : json.createArrayNode(),
+                    restored, restoredMarks, "redo", "undo");
             current = restored;
-            readMarks(history.path("marks"));
+            readMarks(restoredMarks);
             renderMarks();
-            undoCount = changes.size();
-            undo.setEnabled(undoCount > 0);
-            getElement().executeJs("this.contactUndo = JSON.parse($0)", changes.toString());
+            undoCount = undoEntries.size();
+            redoCount = redoEntries.size();
+            updateHistoryButtons();
+            getElement().executeJs("window.vaadinContactHistory.restore(this, $0, $1)",
+                    undoEntries.toString(), redoEntries.toString());
             return true;
         } catch (RuntimeException exception) {
             return false;
         }
     }
 
+    private ArrayNode restoreStack(JsonNode entries, ObjectNode snapshot, JsonNode snapshotMarks,
+                                   String direction, String opposite) {
+        if (!entries.isArray()) throw new IllegalArgumentException("Invalid contact history");
+        var stack = new ArrayList<ObjectNode>(entries.size());
+        for (int index = entries.size() - 1; index >= 0; index--) {
+            JsonNode entry = entries.get(index);
+            JsonNode patch = json.readTree(entry.path("patch").asString());
+            JsonNode previousMarks = json.readTree(entry.path("marks").asString());
+            if (!patch.isObject() || !previousMarks.isObject()) {
+                throw new IllegalArgumentException("Invalid contact history entry");
+            }
+            ObjectNode previous = snapshot.deepCopy();
+            merge(previous, patch);
+            stack.add(json.createObjectNode()
+                    .set(direction, entry)
+                    .set(opposite, historyChange(reversePatch(json, snapshot, previous), snapshotMarks)));
+            snapshot = previous;
+            snapshotMarks = previousMarks;
+        }
+        return json.valueToTree(stack.reversed());
+    }
+
+    private ObjectNode historyChange(JsonNode patch, JsonNode changeMarks) {
+        return json.createObjectNode().put("patch", patch.toString()).put("marks", changeMarks.toString());
+    }
+
+    private void updateHistoryButtons() {
+        undo.setEnabled(undoCount > 0);
+        redo.setEnabled(redoCount > 0);
+    }
+
     @ClientCallable
-    public void applyUndo(String patch, String previousMarks) {
-        if (undoCount == 0) return;
+    public void applyHistory(String direction, String patch, String changeMarks) {
+        boolean redoing = "redo".equals(direction);
+        if (redoing ? redoCount == 0 : !"undo".equals(direction) || undoCount == 0) return;
         try {
-            JsonNode reverse = json.readTree(patch);
-            JsonNode restoredMarks = json.readTree(previousMarks);
-            if (!reverse.isObject() || !restoredMarks.isObject()) return;
-            applyPatch(reverse);
+            JsonNode change = json.readTree(patch);
+            JsonNode restoredMarks = json.readTree(changeMarks);
+            if (!change.isObject() || !restoredMarks.isObject()) {
+                throw new IllegalArgumentException("Invalid contact history entry");
+            }
+            applyPatch(change);
             current = json.valueToTree(readValues());
             readMarks(restoredMarks);
             renderMarks();
-            undo.setEnabled(--undoCount > 0);
+            undoCount += redoing ? 1 : -1;
+            redoCount += redoing ? -1 : 1;
+            updateHistoryButtons();
             autosave();
         } catch (RuntimeException exception) {
-            logger.warn("Could not undo the contact edit", exception);
-            undo.setEnabled(false);
+            logger.warn("Could not apply contact edit history", exception);
             undoCount = 0;
-            getElement().executeJs("this.contactUndo = []");
-            draftStatus.setText("Could not undo the last change.");
+            redoCount = 0;
+            updateHistoryButtons();
+            getElement().executeJs("window.vaadinContactHistory.restore(this, '[]', '[]')");
+            draftStatus.setText("Could not " + direction + " the last change.");
         }
     }
 
@@ -363,15 +412,8 @@ public class ContactForm extends VerticalLayout {
     private void autosave() {
         try {
             contacts.saveDraft(draftId, readValues());
-            getElement().executeJs("""
-                    try {
-                      sessionStorage.setItem('vaadin-contact-edit-history', JSON.stringify({
-                        id: $0, snapshot: $1, marks: JSON.parse($2), changes: this.contactUndo ?? []
-                      }));
-                    } catch {
-                      $3.textContent = 'Draft saved. Browser storage could not keep the undo history for reload.';
-                    }
-                    """, draftId.toString(), current.toString(), json.writeValueAsString(marks), draftStatus.getElement());
+            getElement().executeJs("window.vaadinContactHistory.save(this, $0, $1, $2, $3)",
+                    draftId.toString(), current.toString(), json.writeValueAsString(marks), draftStatus.getElement());
             draftStatus.setText("Draft saved.");
         } catch (RuntimeException exception) {
             logger.warn("Could not save the contact draft", exception);
@@ -490,6 +532,7 @@ public class ContactForm extends VerticalLayout {
         detailsStatus.getElement().setAttribute("role", "alert");
         detailsStatus.getStyle().set("margin", "0");
         detailsDialog.add(fields);
+        detailsDialog.setHeaderTitle("Contact details");
         detailsDialog.setCloseOnOutsideClick(false);
         Button cancel = new Button("Cancel", event -> detailsDialog.close());
         Button apply = new Button("Apply changes", event -> applyDetails());
@@ -562,14 +605,11 @@ public class ContactForm extends VerticalLayout {
         marks.clear();
         renderMarks();
         undoCount = 0;
-        undo.setEnabled(false);
+        redoCount = 0;
+        updateHistoryButtons();
         draftStatus.setText("");
         chatReply.setText("");
-        getElement().executeJs("""
-                this.contactUndo = [];
-                sessionStorage.removeItem('vaadin-contact-edit-history');
-                sessionStorage.setItem('vaadin-contact-draft', $0);
-                """, draftId.toString());
+        getElement().executeJs("window.vaadinContactHistory.reset(this, $0)", draftId.toString());
         status.setText("Saved contact #" + id + ".");
     }
 }
