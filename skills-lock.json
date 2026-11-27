@@ -1,0 +1,418 @@
+{
+  "version": 2,
+  "skills": {
+    "architect": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/architect/SKILL.md",
+      "computedHash": "ba997ee7ce40696f541a745700acc4bef5d4b4ad55fcbfb2fda13d6c99af054c"
+    },
+    "arena": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/arena/SKILL.md",
+      "computedHash": "9d75c4da6518fdee910fa1bda3c9a03df0717539e1434f6a3afd519b770675fa"
+    },
+    "automate-me": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/automate-me/SKILL.md",
+      "computedHash": "649dd0874327c8a4e86f1a81dc54d28f9eace9f1f7a57fe175861ff32dcabf09"
+    },
+    "benchmark-checklist": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/benchmark-checklist/SKILL.md",
+      "computedHash": "ed21aa70be27414c630c264b290a289508c8c7e2f892ba40370012dffdb11e75"
+    },
+    "blast-radius": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/blast-radius/SKILL.md",
+      "computedHash": "a139cabed31c17f0bdb13422001b086362eba65947c91a35fd42c5c1be5fec04"
+    },
+    "bro": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/bro/SKILL.md",
+      "computedHash": "a7012905f9bf92509aea291bec6ca718d45689e911b1c545d9dc73e00abcd43f"
+    },
+    "correct": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/correct/SKILL.md",
+      "computedHash": "ea16271ca611b0c86a8286edb61a3a3e2c7fe62220692f1cf091dab873de3009"
+    },
+    "create-formal-verification-skill": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/create-formal-verification-skill/SKILL.md",
+      "computedHash": "1298f49c720731601ce4479d3da09d3c0892920b13fac59014118f1b685fe8e6"
+    },
+    "create-verification-skill": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/create-verification-skill/SKILL.md",
+      "computedHash": "1e2f44879b2679d959598972710c876205cd2d13775ef31e6d6fb8e9f394c61d"
+    },
+    "deslop": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/deslop/SKILL.md",
+      "computedHash": "104e1041830c5ad58da3805289a77dbba4eee7dd96d4547b3eaeecbd761618d8"
+    },
+    "figure-it-out": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/figure-it-out/SKILL.md",
+      "computedHash": "b49e6f66a5ce383aa2d4edfd6871280d6b93cef39738c9ff2cf5ebeb9ccc2924"
+    },
+    "how": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/how/SKILL.md",
+      "computedHash": "6b27ae20c489aa0f8f33101402718286ab72ba5b1cc03a296c2f7c5293e49364"
+    },
+    "in-your-own-words": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/in-your-own-words/SKILL.md",
+      "computedHash": "bfe220ff9f963cb7478a05d2bdc345a7742ccb8c8153b4905b8aee8e1b96bf4a"
+    },
+    "interrogate": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/interrogate/SKILL.md",
+      "computedHash": "dd6fd5c3d79f759fb2ec894a3991fee66178fd237001581b66f20ceabe8f309d"
+    },
+    "ketchup": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/ketchup/SKILL.md",
+      "computedHash": "df63841353ae291193fa3ed3252252dea92624007ba15677380d18d57e5a8587"
+    },
+    "ketchup-video": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/ketchup-video/SKILL.md",
+      "computedHash": "4f1b5d447c0cb86548141b12f437c7c43d17e9c614e2301b1c4b91bb2241254a"
+    },
+    "maintain-formal-verification-skill": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/maintain-formal-verification-skill/SKILL.md",
+      "computedHash": "c6135c3ba56d46175a2f46e87249fee1077fd72cba798907693651e95abbe7b2"
+    },
+    "maintain-verification-skill": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/maintain-verification-skill/SKILL.md",
+      "computedHash": "33e11168bd6c057cd95ec5e4eadade31f2d92a3433bf2ac0e44affa0a9a3a2a1"
+    },
+    "make-bot-ui": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/make-bot-ui/SKILL.md",
+      "computedHash": "c054304c3c4fcb4dad250982df918c5bc83885342b913b5ff1a33e98f8f53896"
+    },
+    "no-comments": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/no-comments/SKILL.md",
+      "computedHash": "6bf6425a41aa7912eb6abcb8fb57b2c8e69fc5d8beb3b51054033ee763ccb9da"
+    },
+    "poteto-help": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/poteto-help/SKILL.md",
+      "computedHash": "75aa63a70b0ffb24b8a8de79311d8d5f24f8f1ada2b0d82e7f99a0294ff22e4b"
+    },
+    "poteto-mode": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/poteto-mode/SKILL.md",
+      "computedHash": "886f4752241062a243511d152840f8a9308e5b8d05b4aafb9725e1799563de63"
+    },
+    "principle-attack-the-premise": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/principle-attack-the-premise/SKILL.md",
+      "computedHash": "5eeb1be356293593c9b72975a54f0cc7e95c6c080d9512dd90e2511defc17dbb"
+    },
+    "principle-boundary-discipline": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/principle-boundary-discipline/SKILL.md",
+      "computedHash": "82d7d405e4a41c3068a963a6d49342fc5e64965505285b72765a490d4d400aba"
+    },
+    "principle-build-the-lever": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/principle-build-the-lever/SKILL.md",
+      "computedHash": "a298bfa3712f4160ae059e74fc79d8e0dc4b44db5af27d528a894ddaf2cd5e6c"
+    },
+    "principle-encode-lessons-in-structure": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/principle-encode-lessons-in-structure/SKILL.md",
+      "computedHash": "1b5480685ee4cd10258f88a03f5797fd2ceb74067491562c1e00244e3db6287c"
+    },
+    "principle-exhaust-the-design-space": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/principle-exhaust-the-design-space/SKILL.md",
+      "computedHash": "c55b95f72c526b31b00e506893cf0b685f824cbeb9a9ae4619804f77ee335f43"
+    },
+    "principle-experience-first": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/principle-experience-first/SKILL.md",
+      "computedHash": "b4f8431979d88351fcd190781757844826d80fc840fa3afe5167ed70069eead0"
+    },
+    "principle-explain-the-number": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/principle-explain-the-number/SKILL.md",
+      "computedHash": "9fdaebcd04c28b19639063c51844eecfd7c16eefe60a0f9bf2eaffcb8ff65a14"
+    },
+    "principle-fix-root-causes": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/principle-fix-root-causes/SKILL.md",
+      "computedHash": "aea5496c54bf571803738a260fe0718fb16f80a687a9ce6dfb04a5f42142a9ff"
+    },
+    "principle-foundational-thinking": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/principle-foundational-thinking/SKILL.md",
+      "computedHash": "83b0005cf1f2b441db76fb26723db00ecac1659c2a61654f583b47518725a611"
+    },
+    "principle-guard-the-context-window": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/principle-guard-the-context-window/SKILL.md",
+      "computedHash": "4da1893b2b1e29f944e934701bba5ca1564cfce5c6c0833dbec671088b3cc137"
+    },
+    "principle-laziness-protocol": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/principle-laziness-protocol/SKILL.md",
+      "computedHash": "9671e3c3cc1a9d96aedce6e9bfc730f6c012f15d006d8b11cccc31cf2418de0d"
+    },
+    "principle-make-operations-idempotent": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/principle-make-operations-idempotent/SKILL.md",
+      "computedHash": "0396fdaf7e331d4fd179962e7ca7ab89d8759a08ccb4905d414648789f5245c5"
+    },
+    "principle-migrate-callers-then-delete-legacy-apis": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/principle-migrate-callers-then-delete-legacy-apis/SKILL.md",
+      "computedHash": "df8ea67995ee1a895a3d6904dd8afc9c3dc47a74a5dac6a2da2aa4256882837a"
+    },
+    "principle-minimize-reader-load": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/principle-minimize-reader-load/SKILL.md",
+      "computedHash": "a2a83d0b0ab7d19731efbd1be466e3fa464d361af6f5751cf272fcc5bc3491da"
+    },
+    "principle-model-the-domain": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/principle-model-the-domain/SKILL.md",
+      "computedHash": "ddac790184e1d27a0457870239372d37e222d99dc8896d34089bc59619f0cec2"
+    },
+    "principle-never-block-on-the-human": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/principle-never-block-on-the-human/SKILL.md",
+      "computedHash": "9031b6ef420dbdcc07086fb8feec3d4e7b9e0cf8e9d74a4a610a68ba74468d2a"
+    },
+    "principle-outcome-oriented-execution": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/principle-outcome-oriented-execution/SKILL.md",
+      "computedHash": "dc578167e448cd9d910b6c2caa62fe50c69563956a0d0ae564d1c4f1d954e322"
+    },
+    "principle-prove-it-works": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/principle-prove-it-works/SKILL.md",
+      "computedHash": "eb08e539387cdfc49b94ca1391ae9fc64347fcd9a94a55afa4f68407a2a176b6"
+    },
+    "principle-redesign-from-first-principles": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/principle-redesign-from-first-principles/SKILL.md",
+      "computedHash": "a25f94fbdbcf7b069afdabb37331f87283fa446a8115a34f1f018ec43b755a6b"
+    },
+    "principle-separate-before-serializing-shared-state": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/principle-separate-before-serializing-shared-state/SKILL.md",
+      "computedHash": "6aabb2557e739dd8ac69d01946d9b0807fc11d788b8bc01eecb47c8e5447655b"
+    },
+    "principle-sequence-verifiable-units": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/principle-sequence-verifiable-units/SKILL.md",
+      "computedHash": "df0bfbbaa64ac1cec198125c9444b3a9989ab5004fb6ac78df78a937c81f762e"
+    },
+    "principle-subtract-before-you-add": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/principle-subtract-before-you-add/SKILL.md",
+      "computedHash": "efb8d7baa9ea3fb87282a675835c2da484ef78958bb49f32f8aa7f2a26d222b6"
+    },
+    "principle-test-behavior-not-implementation": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/principle-test-behavior-not-implementation/SKILL.md",
+      "computedHash": "3656f0afadd9d1638f160f509b596e1daac72ad1e3708e95aa91f8bcf065b21b"
+    },
+    "principle-type-system-discipline": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/principle-type-system-discipline/SKILL.md",
+      "computedHash": "2da832b3a8c607fd63ed3e25c3fc724064b405a334a7f7ca4de457edc6191967"
+    },
+    "recall": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/recall/SKILL.md",
+      "computedHash": "faa948fab6ea19fb4df32e7a4525363a030b03b175d82e948b45f1cd8428d61c"
+    },
+    "reflect": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/reflect/SKILL.md",
+      "computedHash": "2cfe61a8df736d3f6dfc1af6bbe45bde14f22ebbc3e2788b494b8e536ca5ebf1"
+    },
+    "setup-pstack": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/setup-pstack/SKILL.md",
+      "computedHash": "8c5a3a9e131b954b76438786cce4ae167f166f5f68d2e444174a49ecfbe9fcc5"
+    },
+    "sharpen": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/sharpen/SKILL.md",
+      "computedHash": "ea10aa0ce855e318f2e47780366fafcd9f21c0af1cad4855e56c83427d342254"
+    },
+    "show-me-your-work": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/show-me-your-work/SKILL.md",
+      "computedHash": "01af9047a3d97872fb391cc3652f0a6f0e67f2a027bbc93e4c70ffb0bc0f2fc2"
+    },
+    "statechart": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/statechart/SKILL.md",
+      "computedHash": "816d4e727f224d9f1d10b08555e9a5f622121d8611ec4c485cb9a64bcb3bd40e"
+    },
+    "swarm": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/swarm/SKILL.md",
+      "computedHash": "329bbd5daf17061e07487a18947cfa4437673d1c2f6e9b0b3c6f126ebcb620fb"
+    },
+    "tdd": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/tdd/SKILL.md",
+      "computedHash": "5f57ef4c5ff0f6e0d76abed4f16d5bf6c09270ef7c9e80a29b5196793b3b693c"
+    },
+    "teach": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/teach/SKILL.md",
+      "computedHash": "7a9cc056d9c9a7d81ff7944bbcf6ebf4a294af88626a64b5c7982ea39bfa7060"
+    },
+    "technical-writing": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/technical-writing/SKILL.md",
+      "computedHash": "8b0e3173db4d6229a8826044aba77fd719fde0483b3f12227198f54104d9802b"
+    },
+    "typescript-best-practices": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/typescript-best-practices/SKILL.md",
+      "computedHash": "4fd807d416b02a7186efda6f88bfebb8dddfc1f9b5885d3ebe3114f98d82c31c"
+    },
+    "unslop": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/unslop/SKILL.md",
+      "computedHash": "55fb582d47b667271df20a32c825c0da508ab6ce78a61be2c137e8ae0fc56f5e"
+    },
+    "why": {
+      "source": "mariusflorescu/pstack-t3",
+      "commit": "cdb933132dad52ff1fc94e3d58648aa1435ce8cd",
+      "sourceType": "github",
+      "skillPath": "skills/why/SKILL.md",
+      "computedHash": "599e892b72dcb10e3a7aa941a6ad1ad5b485f23fd03e7bcc85f350203c10431f"
+    }
+  }
+}
