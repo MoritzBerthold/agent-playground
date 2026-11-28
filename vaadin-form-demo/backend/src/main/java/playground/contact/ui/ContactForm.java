@@ -29,13 +29,11 @@ import com.vaadin.flow.data.binder.ReadOnlyHasValue;
 import com.vaadin.flow.data.binder.ValidationException;
 import com.vaadin.flow.data.binder.ValidationResult;
 import com.vaadin.flow.data.value.ValueChangeMode;
-import jakarta.validation.ConstraintViolationException;
+import com.vaadin.flow.dom.DisabledUpdateMode;
 import jakarta.validation.Validator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataAccessException;
-import org.springframework.transaction.TransactionException;
-import playground.contact.application.ContactService;
+import playground.contact.application.ContactPatch;
 import playground.contact.application.ContactSubmission;
 import playground.contact.application.ContactSubmission.Channel;
 import playground.contact.application.ContactSubmission.ContactDetails;
@@ -84,7 +82,6 @@ public class ContactForm extends VerticalLayout {
     private final ReadOnlyHasValue<MailingAddress> draftAddress = new ReadOnlyHasValue<>(address -> {});
     private final Paragraph detailsStatus = new Paragraph();
     private final Paragraph status = new Paragraph();
-    private final ContactService contacts;
     private final ObjectMapper json = new ObjectMapper();
     private final Map<String, Component> tracked = new LinkedHashMap<>();
     private final Map<String, String> marks = new LinkedHashMap<>();
@@ -104,14 +101,16 @@ public class ContactForm extends VerticalLayout {
     private final Button redo = new Button("Redo change", event ->
             getElement().executeJs("window.vaadinContactHistory.step(this, 'redo')"));
     private UUID draftId = UUID.randomUUID();
+    private JsonNode draftBase;
     private JsonNode baseline;
     private JsonNode current;
     private int undoCount;
     private int redoCount;
     private boolean applying;
+    private boolean waitingForDraft = true;
+    private boolean saving;
 
-    public ContactForm(ContactService contacts, Validator validator) {
-        this.contacts = contacts;
+    public ContactForm(Validator validator) {
         setPadding(false);
         binder.setApplyBindingsToHiddenFields(true);
         preferencesBinder.setApplyBindingsToHiddenFields(true);
@@ -155,6 +154,7 @@ public class ContactForm extends VerticalLayout {
         resetPreferences();
         baseline = json.valueToTree(readValues());
         current = baseline;
+        draftBase = current;
         updateHistoryButtons();
         draftStatus.getElement().setAttribute("role", "status");
         draftStatus.addClassName("contact-status");
@@ -175,7 +175,8 @@ public class ContactForm extends VerticalLayout {
         var chat = tabContent(chatField, chatInput, new Button("Send to AI chat", event -> {
             String message = chatInput.getValue().strip();
             if (message.isEmpty()) return;
-            ObjectNode patch = json.createObjectNode().put(chatField.getValue(), message);
+            ArrayNode patch = json.createArrayNode();
+            patch.addObject().put("op", "replace").put("path", "/" + chatField.getValue()).put("value", message);
             applyPatch(patch);
             recordChanges("AI chat");
             chatReply.setText("AI patch: " + patch);
@@ -185,6 +186,7 @@ public class ContactForm extends VerticalLayout {
         var actions = new Div(undo, redo, save);
         actions.addClassName("contact-actions");
         add(tabs, actions, status, draftStatus, chat, detailsDialog);
+        setEnabled(false);
         getElement().executeJs("window.vaadinContactHistory.initialize(this)");
     }
 
@@ -221,31 +223,11 @@ public class ContactForm extends VerticalLayout {
                 phones.readValues(), preferences, references);
     }
 
-    private static ObjectNode reversePatch(ObjectMapper mapper, JsonNode before, JsonNode after) {
-        ObjectNode patch = mapper.createObjectNode();
-        before.properties().forEach(entry -> {
-            String key = entry.getKey();
-            JsonNode previous = entry.getValue();
-            JsonNode next = after.path(key);
-            if (previous.equals(next)) return;
-            patch.set(key, previous.isObject() && next.isObject() ? reversePatch(mapper, previous, next) : previous);
-        });
-        return patch;
-    }
-
-    private static void merge(ObjectNode target, JsonNode patch) {
-        patch.properties().forEach(entry -> {
-            String key = entry.getKey();
-            JsonNode value = entry.getValue();
-            if (target.get(key) instanceof ObjectNode nested && value.isObject()) merge(nested, value);
-            else target.set(key, value);
-        });
-    }
-
     private void applyPatch(JsonNode patch) {
-        ObjectNode result = json.createObjectNode();
-        merge(result, current.deepCopy());
-        merge(result, patch);
+        writeSubmission(ContactPatch.apply((ObjectNode) current, patch));
+    }
+
+    private void writeSubmission(ObjectNode result) {
         ContactSubmission values = json.treeToValue(result, ContactSubmission.class);
         if (values.fullName() == null || values.email() == null || values.notes() == null ||
                 values.phones() == null || values.phones().size() > ContactSubmission.MAX_PHONES ||
@@ -270,9 +252,9 @@ public class ContactForm extends VerticalLayout {
         if (applying || current == null) return;
         JsonNode next = json.valueToTree(readValues());
         if (next.equals(current)) return;
-        var previous = historyChange(reversePatch(json, current, next), json.valueToTree(marks));
+        var previous = historyChange(ContactPatch.diff(next, current), json.valueToTree(marks));
         refreshMarks(source, next);
-        var forward = historyChange(reversePatch(json, next, current), json.valueToTree(marks));
+        var forward = historyChange(ContactPatch.diff(current, next), json.valueToTree(marks));
         getElement().executeJs("window.vaadinContactHistory.record(this, $0, $1)",
                 previous.toString(), forward.toString());
         undoCount++;
@@ -298,20 +280,24 @@ public class ContactForm extends VerticalLayout {
         else if (!value.equals(current.at(pointer))) marks.put(path, source);
     }
 
-    @ClientCallable
-    public void restoreDraft(String id, String journal) {
+    @ClientCallable(DisabledUpdateMode.ALWAYS)
+    public void restoreDraft(String id, String document, String journal) {
+        if (!waitingForDraft) return;
+        waitingForDraft = false;
         try {
-            if (undoCount != 0 || redoCount != 0) return;
             draftId = UUID.fromString(id);
-            contacts.getDraft(draftId).ifPresent(draft -> {
-                applyPatch(json.valueToTree(draft));
+            if (document.isEmpty()) throw new IllegalStateException("Draft request failed");
+            JsonNode patch = json.readTree(document);
+            if (!patch.isNull()) {
+                writeSubmission(ContactPatch.applyDraft((ObjectNode) baseline, patch));
+                draftBase = json.valueToTree(readValues());
                 if (!restoreHistory(journal)) recordChanges("You");
                 draftStatus.setText("Draft restored.");
-            });
+            }
+            setEnabled(true);
         } catch (RuntimeException exception) {
             logger.warn("Could not restore the contact draft", exception);
             draftStatus.setText("Could not restore the draft. Reload to retry.");
-            draftId = UUID.randomUUID();
         }
     }
 
@@ -350,14 +336,13 @@ public class ContactForm extends VerticalLayout {
             JsonNode entry = entries.get(index);
             JsonNode patch = json.readTree(entry.path("patch").asString());
             JsonNode previousMarks = json.readTree(entry.path("marks").asString());
-            if (!patch.isObject() || !previousMarks.isObject()) {
+            if ((!patch.isObject() && !patch.isArray()) || !previousMarks.isObject()) {
                 throw new IllegalArgumentException("Invalid contact history entry");
             }
-            ObjectNode previous = snapshot.deepCopy();
-            merge(previous, patch);
+            ObjectNode previous = ContactPatch.apply(snapshot, patch);
             stack.add(json.createObjectNode()
                     .set(direction, entry)
-                    .set(opposite, historyChange(reversePatch(json, snapshot, previous), snapshotMarks)));
+                    .set(opposite, historyChange(ContactPatch.diff(previous, snapshot), snapshotMarks)));
             snapshot = previous;
             snapshotMarks = previousMarks;
         }
@@ -380,7 +365,7 @@ public class ContactForm extends VerticalLayout {
         try {
             JsonNode change = json.readTree(patch);
             JsonNode restoredMarks = json.readTree(changeMarks);
-            if (!change.isObject() || !restoredMarks.isObject()) {
+            if ((!change.isObject() && !change.isArray()) || !restoredMarks.isObject()) {
                 throw new IllegalArgumentException("Invalid contact history entry");
             }
             applyPatch(change);
@@ -410,15 +395,10 @@ public class ContactForm extends VerticalLayout {
     }
 
     private void autosave() {
-        try {
-            contacts.saveDraft(draftId, readValues());
-            getElement().executeJs("window.vaadinContactHistory.save(this, $0, $1, $2, $3)",
-                    draftId.toString(), current.toString(), json.writeValueAsString(marks), draftStatus.getElement());
-            draftStatus.setText("Draft saved.");
-        } catch (RuntimeException exception) {
-            logger.warn("Could not save the contact draft", exception);
-            draftStatus.setText("Draft could not be saved. Edit the form to retry.");
-        }
+        var patch = ContactPatch.diff(draftBase, current);
+        draftBase = current;
+        getElement().executeJs("window.vaadinContactHistory.save(this, $0, $1, $2, $3)",
+                patch.toString(), current.toString(), json.writeValueAsString(marks), draftStatus.getElement());
     }
 
     private static VerticalLayout tabContent(Component... fields) {
@@ -563,11 +543,11 @@ public class ContactForm extends VerticalLayout {
     }
 
     private void saveContact() {
-        if (detailsDialog.isOpened()) {
+        if (saving || detailsDialog.isOpened()) {
             return;
         }
         status.setText("");
-        long id;
+        ContactSubmission submission;
         Tab invalidTab = reachabilityTab;
         try {
             phoneValues.setValue(phones.writeRecords());
@@ -578,7 +558,7 @@ public class ContactForm extends VerticalLayout {
             referencesBinder.writeBean(references);
             referenceValues.setValue(references);
             invalidTab = profileTab;
-            id = contacts.save(binder.writeRecord(), draftId);
+            submission = binder.writeRecord();
         } catch (ValidationException exception) {
             if (invalidTab == profileTab && exception.getFieldValidationErrors().stream().allMatch(error -> error.getField() == email)) {
                 invalidTab = reachabilityTab;
@@ -586,15 +566,21 @@ public class ContactForm extends VerticalLayout {
             tabs.setSelectedTab(invalidTab);
             status.setText("Check the highlighted fields and try again.");
             return;
-        } catch (ConstraintViolationException exception) {
-            status.setText("Check the contact details and try again.");
-            return;
-        } catch (DataAccessException | TransactionException exception) {
-            logger.error("Could not save contact", exception);
+        }
+        saving = true;
+        setEnabled(false);
+        getElement().executeJs("window.vaadinContactHistory.submit(this, $0)", json.writeValueAsString(submission));
+    }
+
+    @ClientCallable(DisabledUpdateMode.ALWAYS)
+    public void finishSave(String id) {
+        if (!saving) return;
+        saving = false;
+        setEnabled(true);
+        if (!id.matches("[1-9][0-9]{0,15}")) {
             status.setText("Could not save the contact. Please try again.");
             return;
         }
-
         binder.readRecord(null);
         phones.clear();
         resetPreferences();
@@ -602,6 +588,8 @@ public class ContactForm extends VerticalLayout {
         tabs.setSelectedTab(profileTab);
         draftId = UUID.randomUUID();
         current = json.valueToTree(readValues());
+        baseline = current;
+        draftBase = current;
         marks.clear();
         renderMarks();
         undoCount = 0;

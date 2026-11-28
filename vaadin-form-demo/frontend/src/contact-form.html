@@ -47,8 +47,14 @@
             @if (numberError) { <p class="field-error" [id]="numberId + '-error'">{{ numberError }}</p> }
           </div>
           @if (fieldError(row); as error) { <p role="alert">{{ error }}</p> }
-          <button type="button" class="secondary" [attr.aria-label]="'Remove phone ' + (index + 1)"
-            (click)="phones.removeAt(index)">Remove phone</button>
+          <div class="form-actions">
+            <button type="button" class="secondary" [attr.aria-label]="'Move phone ' + (index + 1) + ' up'"
+              [disabled]="index === 0" (click)="movePhone(index, -1)">Move up</button>
+            <button type="button" class="secondary" [attr.aria-label]="'Move phone ' + (index + 1) + ' down'"
+              [disabled]="index === phones.length - 1" (click)="movePhone(index, 1)">Move down</button>
+            <button type="button" class="secondary" [attr.aria-label]="'Remove phone ' + (index + 1)"
+              (click)="phones.removeAt(index)">Remove phone</button>
+          </div>
         </fieldset>
       }
       @if (fieldError(phones); as error) { <p role="alert">{{ error }}</p> }

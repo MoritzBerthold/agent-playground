@@ -36,6 +36,12 @@ public record ContactSubmission(
                 @Size(max = 80, message = "Use {max} characters or fewer.") String> references
 ) {
     public static final int MAX_PHONES = 4;
+
+    static ContactSubmission blankDraft() {
+        return new ContactSubmission("", "", "", null, List.of(),
+                new Preferences(Channel.EMAIL, ContactWindow.ANYTIME, false, null, null, List.of()),
+                Map.of(ReferenceKind.CRM_ID, "", ReferenceKind.MEMBER_ID, ""));
+    }
     private static final String DOMAIN_LABEL = "[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?";
     private static final String EMAIL_PATTERN =
             "[a-zA-Z0-9.!#$%&'*+/=?^_~-]+@" + DOMAIN_LABEL + "(?:\\." + DOMAIN_LABEL + ")+";

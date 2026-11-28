@@ -12,6 +12,8 @@ export interface ContactSubmission {
   references: Partial<Record<ReferenceKind, string>>
 }
 
+export type ContactPatch = import('../../backend/src/main/frontend/contact-patch.js').Operation[]
+
 export interface PhoneNumber {
   type: 'MOBILE' | 'WORK' | 'HOME'
   number: string
@@ -101,16 +103,16 @@ function readSchema(value: unknown): ReadonlyMap<string, Rule[]> {
 @Injectable({ providedIn: 'root' })
 export class ContactApi {
   private readonly http = inject(HttpClient)
-  private readonly path = '/vaadin/api/contacts'
+  private readonly path = contactApiPath
 
   async schema() {
     return readSchema(await firstValueFrom(this.http.get<unknown>(`${this.path}/schema`)))
   }
 
-  async loadDraft(id: string): Promise<ContactSubmission | null> {
+  async loadDraft(id: string): Promise<unknown> {
     try {
       const value = await firstValueFrom(this.http.get<unknown>(`${this.path}/drafts/${id}`))
-      if (!isDraft(value)) throw new Error('Invalid contact draft')
+      if (!Array.isArray(value) && !isObject(value)) throw new Error('Invalid contact draft patch')
       return value
     } catch (error) {
       if (error instanceof HttpErrorResponse && error.status === 404) return null
@@ -118,8 +120,14 @@ export class ContactApi {
     }
   }
 
-  async saveDraft(id: string, submission: ContactSubmission) {
-    await firstValueFrom(this.http.put<void>(`${this.path}/drafts/${id}`, submission))
+  async patchDraft(id: string, revision: number, patch: ContactPatch): Promise<number> {
+    const result = await firstValueFrom(this.http.patch<unknown>(`${this.path}/drafts/${id}`, patch, {
+      params: { revision }, headers: { 'Content-Type': 'application/json-patch+json' },
+    }))
+    if (!isObject(result) || result['revision'] !== revision + patch.length) {
+      throw new Error('Invalid draft revision')
+    }
+    return revision + patch.length
   }
 
   async save(submission: ContactSubmission, draftId: string): Promise<number> {
@@ -160,3 +168,4 @@ export function readFieldErrors(error: unknown): Record<string, unknown> | undef
   const body: unknown = error.error
   if (isObject(body) && isObject(body['errors'])) return body['errors']
 }
+import { contactApiPath } from '../../backend/src/main/frontend/contact-patch.js'

@@ -19,11 +19,20 @@ public class ContactDraftRepository {
                 result -> result.next() ? Optional.of(result.getString(1)) : Optional.empty(), id);
     }
 
-    public void save(UUID id, String submissionJson) {
-        jdbc.update("MERGE INTO contact_drafts (id, submission_json) KEY (id) VALUES (?, ?)", id, submissionJson);
+    public Optional<String> lock(UUID id) {
+        return jdbc.query("SELECT submission_json FROM contact_drafts WHERE id = ? FOR UPDATE",
+                result -> result.next() ? Optional.of(result.getString(1)) : Optional.empty(), id);
     }
 
-    public void delete(UUID id) {
-        jdbc.update("DELETE FROM contact_drafts WHERE id = ?", id);
+    public void insert(UUID id, String patchJson) {
+        jdbc.update("INSERT INTO contact_drafts (id, submission_json) VALUES (?, ?)", id, patchJson);
+    }
+
+    public void save(UUID id, String patchJson) {
+        jdbc.update("MERGE INTO contact_drafts (id, submission_json) KEY (id) VALUES (?, ?)", id, patchJson);
+    }
+
+    public boolean delete(UUID id) {
+        return jdbc.update("DELETE FROM contact_drafts WHERE id = ?", id) != 0;
     }
 }

@@ -5,13 +5,22 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
+import java.util.HashSet;
+import java.util.Locale;
 import java.util.UUID;
+import tools.jackson.databind.ObjectMapper;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -21,6 +30,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ContactApiTest {
     @Autowired
     private WebApplicationContext context;
+    @Autowired
+    private JdbcTemplate jdbc;
+    @Autowired
+    private ObjectMapper json;
 
     private MockMvc mvc;
 
@@ -51,6 +64,42 @@ class ContactApiTest {
     }
 
     @Test
+    void generatesOpenApiForEveryContactRouteWithSharedPatchExamples() throws Exception {
+        var response = mvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andReturn();
+        var spec = json.readTree(response.getResponse().getContentAsString());
+        var expected = new HashSet<String>();
+        context.getBean("requestMappingHandlerMapping", RequestMappingHandlerMapping.class)
+                .getHandlerMethods().forEach((mapping, handler) -> {
+                    for (String path : mapping.getPatternValues()) {
+                        if (path.startsWith("/api/contacts")) {
+                            mapping.getMethodsCondition().getMethods().forEach(method ->
+                                    expected.add(method.name().toLowerCase(Locale.ROOT) + " " + path));
+                        }
+                    }
+                });
+        var actual = new HashSet<String>();
+        spec.path("paths").properties().forEach(path -> path.getValue().properties().forEach(method ->
+                actual.add(method.getKey() + " " + path.getKey())));
+        assertTrue(expected.size() >= 10);
+        assertEquals(expected, actual);
+
+        for (String path : new String[]{"/api/contacts/{id}", "/api/contacts/drafts/{id}"}) {
+            assertEquals("#/components/requestBodies/ContactPatch",
+                    spec.path("paths").path(path).path("patch").path("requestBody").path("$ref").asString());
+        }
+        var media = spec.at("/components/requestBodies/ContactPatch/content/application~1json-patch+json");
+        assertEquals("move", media.at("/examples/movePhone/value/0/op").asString());
+        assertEquals("/phones/1", media.at("/examples/movePhone/value/0/from").asString());
+        assertEquals("remove", media.at("/examples/deletePhone/value/0/op").asString());
+        assertTrue(spec.at("/components/schemas/ContactPatch/items/oneOf").size() == 4);
+        assertTrue(spec.path("paths").path("/api/contacts/drafts/{id}").at("/patch/responses/409").isObject());
+        assertTrue(spec.path("paths").path("/api/contacts").at("/post/responses/201/content/application~1json/schema").isObject());
+        assertTrue(spec.path("paths").path("/api/contacts/drafts/{id}").at("/patch/responses/200/content/application~1json/schema").isObject());
+        mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
+        mvc.perform(get("/v3/api-docs.yaml")).andExpect(status().isOk());
+    }
+
+    @Test
     void returnsTheSavedId() throws Exception {
         mvc.perform(post("/api/contacts").contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -69,6 +118,8 @@ class ContactApiTest {
                 """;
         mvc.perform(put(draftPath).contentType(MediaType.APPLICATION_JSON).content(invalid))
                 .andExpect(status().isNoContent());
+        assertEquals(json.readTree(invalid), json.readTree(jdbc.queryForObject(
+                "SELECT submission_json FROM contact_drafts WHERE id = ?", String.class, UUID.fromString(draftId))));
         mvc.perform(post("/api/contacts").param("draftId", draftId)
                         .contentType(MediaType.APPLICATION_JSON).content(invalid))
                 .andExpect(status().isBadRequest());
@@ -77,12 +128,76 @@ class ContactApiTest {
                 .andExpect(jsonPath("$.fullName").value("Draft name"))
                 .andExpect(jsonPath("$.email").value("incomplete"))
                 .andExpect(jsonPath("$.preferences.priority").value(1.5));
+        mvc.perform(patch(draftPath).param("revision", "0").contentType("application/json-patch+json").content("""
+                [{"op":"replace","path":"/notes","value":"Continued draft"}]
+                """)).andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(1));
+        mvc.perform(get(draftPath)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.legacy.fullName").value("Draft name"))
+                .andExpect(jsonPath("$.operations[0].value").value("Continued draft"));
         mvc.perform(post("/api/contacts").param("draftId", draftId).contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"fullName":"Draft name","email":"draft@example.org"}
                                 """))
                 .andExpect(status().isCreated());
         mvc.perform(get(draftPath)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void appendsArrayOperationsAndRetriesTheSameDraftBatchOnce() throws Exception {
+        var id = UUID.randomUUID();
+        String path = "/api/contacts/drafts/" + id;
+        String add = """
+                [{"op":"add","path":"/phones/0","value":{"type":"HOME","number":"12345"}},
+                 {"op":"add","path":"/phones/1","value":{"type":"WORK","number":"67890"}}]
+                """;
+        String move = """
+                [{"op":"move","from":"/phones/1","path":"/phones/0"}]
+                """;
+        String remove = """
+                [{"op":"remove","path":"/phones/1"}]
+                """;
+        mvc.perform(patch(path).param("revision", "0").contentType("application/json-patch+json").content(add))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(2));
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(patch(path).param("revision", "2").contentType("application/json-patch+json").content(move))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(3));
+        }
+        mvc.perform(patch(path).param("revision", "2").contentType(MediaType.APPLICATION_JSON).content(remove))
+                .andExpect(status().isConflict());
+        mvc.perform(patch(path).param("revision", "3").contentType(MediaType.APPLICATION_JSON).content(remove))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(4));
+        var expected = json.createArrayNode().addAll((tools.jackson.databind.node.ArrayNode) json.readTree(add));
+        expected.add(json.readTree(move).get(0)).add(json.readTree(remove).get(0));
+        assertEquals(expected, json.readTree(jdbc.queryForObject(
+                "SELECT submission_json FROM contact_drafts WHERE id = ?", String.class, id)));
+        mvc.perform(delete(path)).andExpect(status().isNoContent());
+        mvc.perform(get(path)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void readsReplacesPatchesAndDeletesAContact() throws Exception {
+        String contact = """
+                {"fullName":"Phone owner","email":"owner@example.test",
+                 "phones":[{"type":"HOME","number":"12345"},{"type":"WORK","number":"67890"}]}
+                """;
+        var created = mvc.perform(post("/api/contacts").contentType(MediaType.APPLICATION_JSON).content(contact))
+                .andExpect(status().isCreated()).andReturn();
+        String path = "/api/contacts/" + json.readTree(created.getResponse().getContentAsString()).get("id").asLong();
+        mvc.perform(put(path).contentType(MediaType.APPLICATION_JSON).content(contact.replace("Phone owner", "New name")))
+                .andExpect(status().isNoContent());
+        mvc.perform(patch(path).contentType("application/json-patch+json").content("""
+                [{"op":"move","from":"/phones/1","path":"/phones/0"},
+                 {"op":"remove","path":"/phones/1"}]
+                """)).andExpect(status().isNoContent());
+        mvc.perform(patch(path).contentType(MediaType.APPLICATION_JSON).content("""
+                [{"op":"remove","path":"/phones/0"},{"op":"remove","path":"/phones/7"}]
+                """)).andExpect(status().isBadRequest());
+        mvc.perform(get(path)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.fullName").value("New name"))
+                .andExpect(jsonPath("$.phones.length()").value(1))
+                .andExpect(jsonPath("$.phones[0].number").value("67890"));
+        mvc.perform(delete(path)).andExpect(status().isNoContent());
+        mvc.perform(get(path)).andExpect(status().isNotFound());
     }
 
     @Test

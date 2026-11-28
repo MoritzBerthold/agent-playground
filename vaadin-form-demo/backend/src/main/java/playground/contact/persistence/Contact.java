@@ -13,10 +13,13 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.MapKeyColumn;
 import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
+import playground.contact.application.ContactSubmission;
+import playground.contact.application.ContactSubmission.*;
 
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 @Entity
 @Table(name = "contacts")
@@ -74,6 +77,33 @@ public class Contact {
 
     public Long getId() {
         return id;
+    }
+
+    public void updateFrom(Contact updated) {
+        fullName = updated.fullName;
+        email = updated.email;
+        notes = updated.notes;
+        details = updated.details;
+        preferences = updated.preferences;
+        phones.clear();
+        phones.addAll(updated.phones);
+        interests.clear();
+        interests.addAll(updated.interests);
+        references.clear();
+        references.putAll(updated.references);
+    }
+
+    public ContactSubmission submission() {
+        var contactDetails = details == null ? null : new ContactDetails(details.organization(),
+                new MailingAddress(details.street(), details.city(), details.postalCode()));
+        var contactPreferences = preferences == null ? null : new ContactSubmission.Preferences(
+                Channel.valueOf(preferences.preferredChannel()), ContactWindow.valueOf(preferences.contactWindow()),
+                preferences.emailUpdates(), preferences.followUpDate(), preferences.priority(),
+                interests.stream().map(Interest::valueOf).toList());
+        return new ContactSubmission(fullName, email, notes, contactDetails,
+                phones.stream().map(phone -> new PhoneNumber(PhoneType.valueOf(phone.type()), phone.number())).toList(),
+                contactPreferences, references.entrySet().stream().collect(Collectors.toMap(
+                        entry -> ReferenceKind.valueOf(entry.getKey()), Map.Entry::getValue)));
     }
 
     @Embeddable

@@ -2,6 +2,7 @@ package playground.contact.ui;
 
 import com.vaadin.flow.component.InputMode;
 import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.FieldSet;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.component.select.Select;
@@ -44,8 +45,24 @@ final class ContactPhoneList extends VerticalLayout {
             PhoneRow row = rows.get(index);
             row.setLegendText("Phone " + (index + 1));
             row.removePhone.getElement().setAttribute("aria-label", "Remove phone " + (index + 1));
+            row.moveUp.getElement().setAttribute("aria-label", "Move phone " + (index + 1) + " up");
+            row.moveDown.getElement().setAttribute("aria-label", "Move phone " + (index + 1) + " down");
+            row.moveUp.setEnabled(index > 0);
+            row.moveDown.setEnabled(index < rows.size() - 1);
         }
         addPhone.setEnabled(rows.size() < ContactSubmission.MAX_PHONES);
+    }
+
+    private void movePhone(PhoneRow row, int offset) {
+        int index = rows.indexOf(row);
+        int target = index + offset;
+        if (index < 0 || target < 0 || target >= rows.size()) return;
+        rows.remove(index);
+        rows.add(target, row);
+        remove(row);
+        addComponentAtIndex(target, row);
+        updateRows();
+        changed.run();
     }
 
     List<PhoneNumber> writeRecords() throws ValidationException {
@@ -87,6 +104,8 @@ final class ContactPhoneList extends VerticalLayout {
         private final BeanValidationBinder<PhoneNumber> binder = new BeanValidationBinder<>(PhoneNumber.class);
         private final Select<PhoneType> type = new Select<>();
         private final TextField number = new TextField("Phone number");
+        private final Button moveUp = new Button("Move up", event -> movePhone(this, -1));
+        private final Button moveDown = new Button("Move down", event -> movePhone(this, 1));
         private final Button removePhone = new Button("Remove phone", event -> {
             rows.remove(this);
             ContactPhoneList.this.remove(this);
@@ -115,7 +134,9 @@ final class ContactPhoneList extends VerticalLayout {
             number.setValueChangeMode(ValueChangeMode.EAGER);
             number.addValueChangeListener(event -> { if (event.isFromClient()) changed.run(); });
 
-            var fields = new VerticalLayout(type, number, removePhone);
+            var actions = new Div(moveUp, moveDown, removePhone);
+            actions.addClassName("contact-actions");
+            var fields = new VerticalLayout(type, number, actions);
             fields.setPadding(false);
             setContent(fields);
         }

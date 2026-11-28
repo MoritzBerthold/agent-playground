@@ -1,5 +1,6 @@
 package playground.contact.api;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.MessageInterpolator;
 import jakarta.validation.ValidationException;
 import jakarta.validation.Validator;
@@ -82,12 +83,14 @@ record ContactSchema(Map<String, List<Rule>> fields) {
         };
     }
 
+    @Schema(oneOf = {NotBlankRule.class, NotNullRule.class, SizeRule.class, PatternRule.class, BoundRule.class})
     sealed interface Rule permits NotBlankRule, NotNullRule, SizeRule, PatternRule, BoundRule {
         String getKind();
     }
 
     record NotBlankRule(String message) implements Rule {
         @Override
+        @Schema(allowableValues = "notBlank")
         public String getKind() {
             return "notBlank";
         }
@@ -95,6 +98,7 @@ record ContactSchema(Map<String, List<Rule>> fields) {
 
     record NotNullRule(String message) implements Rule {
         @Override
+        @Schema(allowableValues = "notNull")
         public String getKind() {
             return "notNull";
         }
@@ -102,6 +106,7 @@ record ContactSchema(Map<String, List<Rule>> fields) {
 
     record SizeRule(int min, int max, String message) implements Rule {
         @Override
+        @Schema(allowableValues = "size")
         public String getKind() {
             return "size";
         }
@@ -109,6 +114,7 @@ record ContactSchema(Map<String, List<Rule>> fields) {
 
     record BoundRule(String kind, long value, String message) implements Rule {
         @Override
+        @Schema(allowableValues = {"min", "max"})
         public String getKind() {
             return kind;
         }
@@ -116,6 +122,7 @@ record ContactSchema(Map<String, List<Rule>> fields) {
 
     record PatternRule(String regexp, String message) implements Rule {
         @Override
+        @Schema(allowableValues = "pattern")
         public String getKind() {
             return "pattern";
         }

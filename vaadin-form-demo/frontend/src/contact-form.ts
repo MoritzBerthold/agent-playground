@@ -3,14 +3,14 @@ import { FormBuilder, FormControl, ReactiveFormsModule, type AbstractControl, ty
 import {
   compileRule, ContactApi, isDraft, isNonBlank, isObject, readFieldErrors,
   type ContactDetails, type ContactSubmission, type Interest, type PhoneNumber,
-  type Preferences, type ReferenceKind, type Rule,
+  type Preferences, type ReferenceKind, type Rule, type ContactPatch,
 } from './contact-api'
 import { ContactTextFields, fieldError, type TextField } from './contact-text-fields'
 import { ContactHistory } from '../../backend/src/main/frontend/contact-history.js'
+import { applyContactPatch, diffContact } from '../../backend/src/main/frontend/contact-patch.js'
 
 type Source = 'You' | 'AI chat'
-type Patch = Partial<Omit<ContactSubmission, 'preferences'>> & { preferences?: Partial<Preferences> }
-type Change = { reverse: Patch; marks: ReadonlyMap<string, Source> }
+type Change = { reverse: ContactPatch; marks: ReadonlyMap<string, Source> }
 
 function readMarks(value: unknown, submission: ContactSubmission) {
   const marks = new Map<string, Source>()
@@ -24,22 +24,6 @@ function readMarks(value: unknown, submission: ContactSubmission) {
     }
   }
   return marks
-}
-
-function reversePatch(before: ContactSubmission, after: ContactSubmission): Patch {
-  const reverse: Patch = reverseFields(before, after, ['fullName', 'email', 'notes', 'details', 'phones', 'references'])
-  const preferences = reverseFields(before.preferences, after.preferences,
-    ['preferredChannel', 'contactWindow', 'emailUpdates', 'followUpDate', 'priority', 'interests'])
-  if (Object.keys(preferences).length) reverse.preferences = preferences
-  return reverse
-}
-
-function reverseFields<T extends object>(before: T, after: T, keys: readonly (keyof T)[]): Partial<T> {
-  const undo: Partial<T> = {}
-  for (const key of keys) {
-    if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) undo[key] = before[key]
-  }
-  return undo
 }
 
 function fields(submission: ContactSubmission) {
@@ -166,8 +150,12 @@ export class AngularContactForm {
   private readonly draftKey = 'angular-contact-draft'
   private readonly journalKey = 'angular-contact-edit-history'
   private draftId = sessionStorage.getItem(this.draftKey) ?? crypto.randomUUID()
-  private baseline = fields(this.submission())
   private current = this.submission()
+  private baseline = this.current
+  private baselineFields = fields(this.baseline)
+  private draftBase = this.baseline
+  private draftRevision = 0
+  private pendingDraft?: { snapshot: ContactSubmission; patch: ContactPatch }
   private readonly history = new ContactHistory<Change>()
   private applying = false
   private draftTimer?: ReturnType<typeof setTimeout>
@@ -203,11 +191,18 @@ export class AngularContactForm {
       }
       this.status.set({ kind: 'info', message: '' })
       try {
-        const draft = await this.api.loadDraft(this.draftId)
-        if (draft) {
-          if (draft.phones.length > this.phoneLimit()) throw new Error('Draft exceeds phone limit')
-          this.applyPatch(draft)
+        const patch = await this.api.loadDraft(this.draftId)
+        if (patch) {
+          const operations = isObject(patch) && isObject(patch['legacy']) && Array.isArray(patch['operations'])
+            ? patch['operations'] : null
+          const base = operations && isObject(patch)
+            ? this.readPatchedDraft(this.baseline, patch['legacy']) : this.baseline
+          const draft = base && this.readPatchedDraft(base, operations ?? patch)
+          if (!draft) throw new Error('Invalid contact draft patch')
+          this.writeSubmission(draft)
           this.record('You', false)
+          this.draftBase = this.current
+          this.draftRevision = operations?.length ?? (Array.isArray(patch) ? patch.length : 0)
           this.restoreHistory(draft)
           this.draftStatus.set('Draft restored.')
         }
@@ -254,6 +249,14 @@ export class AngularContactForm {
     this.phones.push(row)
   }
 
+  protected movePhone(index: number, offset: -1 | 1) {
+    const target = index + offset
+    if (target < 0 || target >= this.phones.length) return
+    const row = this.phones.at(index)
+    this.phones.removeAt(index, { emitEvent: false })
+    this.phones.insert(target, row)
+  }
+
   protected openDetails(dialog: HTMLDialogElement) {
     this.detailsForm.reset(this.form.controls.details.value ?? undefined)
     for (const [control, message] of this.detailErrors) {
@@ -292,40 +295,38 @@ export class AngularContactForm {
     }
   }
 
-  private applyPatch(patch: Patch) {
-    const { phones, preferences, references, ...profile } = patch
+  private writeSubmission(submission: ContactSubmission) {
+    const { phones, preferences, references, ...profile } = submission
     this.applying = true
     try {
       this.form.patchValue(profile)
-      if (phones) {
-        while (this.phones.length > phones.length) this.phones.removeAt(this.phones.length - 1)
-        while (this.phones.length < phones.length) this.addPhone()
-        this.phones.patchValue(phones)
-      }
-      if (preferences) {
-        const { interests, followUpDate, ...values } = preferences
-        this.form.controls.preferences.patchValue(values)
-        if (followUpDate !== undefined) this.preferences.followUpDate.setValue(followUpDate ?? '')
-        if (interests) {
-          this.preferences.interests.setValue({
-            NEWS: interests.includes('NEWS'),
-            EVENTS: interests.includes('EVENTS'),
-            PRODUCT_UPDATES: interests.includes('PRODUCT_UPDATES'),
-          })
-        }
-      }
-      if (references) this.form.controls.references.setValue({
-        CRM_ID: references.CRM_ID ?? '', MEMBER_ID: references.MEMBER_ID ?? '',
+      while (this.phones.length > phones.length) this.phones.removeAt(this.phones.length - 1)
+      while (this.phones.length < phones.length) this.addPhone()
+      this.phones.patchValue(phones)
+      const { interests, followUpDate, ...values } = preferences
+      this.form.controls.preferences.patchValue(values)
+      this.preferences.followUpDate.setValue(followUpDate ?? '')
+      this.preferences.interests.setValue({
+        NEWS: interests.includes('NEWS'),
+        EVENTS: interests.includes('EVENTS'),
+        PRODUCT_UPDATES: interests.includes('PRODUCT_UPDATES'),
       })
+      this.form.controls.references.setValue({ CRM_ID: references.CRM_ID ?? '', MEMBER_ID: references.MEMBER_ID ?? '' })
     } finally {
       this.applying = false
     }
   }
 
+  private applyPatch(patch: ContactPatch) {
+    const next = this.readPatchedDraft(this.current, patch)
+    if (!next) throw new Error('Invalid contact patch')
+    this.writeSubmission(next)
+  }
+
   protected simulateChat(field: string, message: HTMLInputElement) {
     const value = message.value.trim()
     if (!value || (field !== 'fullName' && field !== 'email' && field !== 'notes')) return
-    const patch: Patch = { [field]: value }
+    const patch: ContactPatch = [{ op: 'replace', path: '/' + field, value }]
     this.applyPatch(patch)
     this.record('AI chat')
     this.chatReply.set(JSON.stringify(patch))
@@ -345,18 +346,18 @@ export class AngularContactForm {
   private record(source: Source, autosave = true) {
     if (this.applying) return
     const next = this.submission()
-    const reverse = reversePatch(this.current, next)
-    if (!Object.keys(reverse).length) return
+    const reverse = diffContact(next, this.current)
+    if (!reverse.length) return
 
     const previous = fields(this.current)
     const updated = fields(next)
     const oldMarks = this.marks()
     const marks = new Map(oldMarks)
     for (const path of new Set([...previous.keys(), ...updated.keys()])) {
-      if (updated.get(path) === this.baseline.get(path) || !updated.has(path)) marks.delete(path)
+      if (updated.get(path) === this.baselineFields.get(path) || !updated.has(path)) marks.delete(path)
       else if (previous.get(path) !== updated.get(path)) marks.set(path, source)
     }
-    this.history.record({ reverse, marks: oldMarks }, { reverse: reversePatch(next, this.current), marks })
+    this.history.record({ reverse, marks: oldMarks }, { reverse: diffContact(this.current, next), marks })
     this.current = next
     this.marks.set(marks)
     this.updateHistoryButtons()
@@ -392,19 +393,39 @@ export class AngularContactForm {
     let afterMarks = marks
     const storedEntries: readonly unknown[] = entries
     for (const entry of [...storedEntries].reverse()) {
-      if (!isObject(entry) || !isObject(entry['reverse'])) return
-      const { preferences, ...values } = entry['reverse']
-      if (preferences !== undefined && !isObject(preferences)) return
-      const before: unknown = { ...after, ...values, preferences: { ...after.preferences, ...preferences } }
-      if (!isDraft(before) || before.phones.length > this.phoneLimit()) return
+      if (!isObject(entry)) return
+      const before = this.readPatchedDraft(after, entry['reverse'])
+      if (!before) return
       const beforeMarks = readMarks(entry['marks'], before)
-      const change = { reverse: reversePatch(before, after), marks: beforeMarks }
-      const inverse = { reverse: reversePatch(after, before), marks: afterMarks }
+      const change = { reverse: diffContact(after, before), marks: beforeMarks }
+      const inverse = { reverse: diffContact(before, after), marks: afterMarks }
       history.push(direction === 'undo' ? { undo: change, redo: inverse } : { undo: inverse, redo: change })
       after = before
       afterMarks = beforeMarks
     }
     return history.reverse()
+  }
+
+  private readPatchedDraft(base: ContactSubmission, patch: unknown) {
+    if (Array.isArray(patch)) {
+      try {
+        const draft = applyContactPatch(base, patch)
+        if (isDraft(draft) && draft.phones.length <= this.phoneLimit()) return draft
+      } catch {
+        return
+      }
+      return
+    }
+    if (!isObject(patch)) return
+    const { preferences, references, ...values } = patch
+    if (preferences !== undefined && !isObject(preferences)) return
+    if (references !== undefined && !isObject(references)) return
+    const draft: unknown = {
+      ...base, ...values,
+      preferences: { ...base.preferences, ...preferences },
+      references: { ...base.references, ...references },
+    }
+    if (isDraft(draft) && draft.phones.length <= this.phoneLimit()) return draft
   }
 
   private updateHistoryButtons() {
@@ -429,7 +450,10 @@ export class AngularContactForm {
       }
       this.draftWrite = this.draftWrite.then(async () => {
         try {
-          await this.api.saveDraft(id, current)
+          // Retry the identical batch if its response was lost.
+          if (this.pendingDraft) await this.flushDraft(id)
+          this.pendingDraft = { snapshot: current, patch: diffContact(this.draftBase, current) }
+          await this.flushDraft(id)
           try {
             sessionStorage.setItem(this.journalKey, JSON.stringify(journal))
           } catch {
@@ -444,6 +468,14 @@ export class AngularContactForm {
         }
       })
     }, 350)
+  }
+
+  private async flushDraft(id: string) {
+    const pending = this.pendingDraft
+    if (!pending) return
+    this.draftRevision = await this.api.patchDraft(id, this.draftRevision, pending.patch)
+    this.draftBase = pending.snapshot
+    this.pendingDraft = undefined
   }
 
   private validationError() {
@@ -493,7 +525,11 @@ export class AngularContactForm {
       sessionStorage.setItem(this.draftKey, this.draftId)
       sessionStorage.removeItem(this.journalKey)
       this.current = this.submission()
-      this.baseline = fields(this.current)
+      this.baseline = this.current
+      this.baselineFields = fields(this.baseline)
+      this.draftBase = this.current
+      this.draftRevision = 0
+      this.pendingDraft = undefined
       this.history.restore([], [])
       this.marks.set(new Map())
       this.updateHistoryButtons()
