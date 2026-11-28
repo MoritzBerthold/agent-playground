@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.ValidatorFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -40,6 +42,7 @@ import static playground.contact.api.ContactApiDocumentation.PATCH_BODY;
 @RestController
 @RequestMapping("/api/contacts")
 public class ContactController {
+    static final String MERGE_PATCH = "application/merge-patch+json";
     private final ContactService contacts;
     private final ContactSchema schema;
 
@@ -87,7 +90,7 @@ public class ContactController {
         requireFound(contacts.replace(id, submission));
     }
 
-    @PatchMapping("/{id}")
+    @PatchMapping(path = "/{id}", consumes = {"application/json", "application/json-patch+json", MERGE_PATCH})
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary = "Patch a saved contact", description = "Applies the batch to the saved contact and validates the result before committing.",
             requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(ref = PATCH_BODY))
@@ -95,8 +98,10 @@ public class ContactController {
     @ApiResponse(responseCode = "400", description = "Malformed patch returns an empty response. An invalid resulting contact returns field errors.",
             content = @Content(schema = @Schema(implementation = ValidationErrors.class)))
     @ApiResponse(responseCode = "404", description = "Contact not found", content = @Content)
-    void patch(@PathVariable long id, @RequestBody JsonNode patch) {
-        requireFound(contacts.patch(id, patch));
+    @ApiResponse(responseCode = "415", description = "Unsupported patch media type", content = @Content)
+    void patch(@PathVariable long id, @RequestBody JsonNode patch,
+               @Parameter(hidden = true) @RequestHeader("Content-Type") String contentType) {
+        requireFound(contacts.patch(id, patch, isMergePatch(contentType)));
     }
 
     @DeleteMapping("/{id}")
@@ -136,20 +141,29 @@ public class ContactController {
         contacts.saveDraftPatch(id, patch);
     }
 
-    @PatchMapping("/drafts/{id}")
+    @PatchMapping(path = "/drafts/{id}", consumes = {"application/json", "application/json-patch+json", MERGE_PATCH})
     @Operation(summary = "Append patch operations to a draft", description = """
             Use revision zero for a new draft. The response gives the operation count after the append.
             If a response is lost, retry the exact batch with its original revision. An identical batch
             already at the end of the log returns the same revision. A conflicting revision returns 409.
+            Merge patches are converted to operations, so the revision counts the operations they produce.
             Draft edits may be incomplete. Final contact validation happens when saving the contact.
             """, requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(ref = PATCH_BODY))
     @ApiResponse(responseCode = "200", description = "Batch appended, or an identical retry accepted")
     @ApiResponse(responseCode = "400", description = "Invalid UUID, revision, or patch operation", content = @Content)
     @ApiResponse(responseCode = "409", description = "Draft revision conflict", content = @Content)
+    @ApiResponse(responseCode = "415", description = "Unsupported patch media type", content = @Content)
     DraftRevision patchDraft(@PathVariable UUID id,
                              @Parameter(description = "Operation count before this batch", schema = @Schema(minimum = "0"))
-                             @RequestParam int revision, @RequestBody JsonNode patch) {
-        return new DraftRevision(contacts.patchDraft(id, revision, patch));
+                             @RequestParam int revision, @RequestBody JsonNode patch,
+                             @Parameter(hidden = true) @RequestHeader("Content-Type") String contentType) {
+        return new DraftRevision(contacts.patchDraft(id, revision, patch, isMergePatch(contentType)));
+    }
+
+    private static boolean isMergePatch(String value) {
+        var media = MediaType.parseMediaType(value);
+        String type = media.getType() + "/" + media.getSubtype();
+        return MERGE_PATCH.equalsIgnoreCase(type);
     }
 
     @DeleteMapping("/drafts/{id}")

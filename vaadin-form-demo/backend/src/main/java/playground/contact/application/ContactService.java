@@ -68,11 +68,12 @@ public class ContactService {
     }
 
     @Transactional
-    public boolean patch(long id, JsonNode patch) {
-        if (!patch.isArray()) throw new IllegalArgumentException("Expected a JSON patch array");
+    public boolean patch(long id, JsonNode patch, boolean merge) {
+        validatePatch(patch, merge);
         return contacts.findLockedById(id).map(contact -> {
             ObjectNode current = objectMapper.valueToTree(contact.submission());
-            var updated = objectMapper.treeToValue(ContactPatch.apply(current, patch), ContactSubmission.class);
+            ObjectNode result = merge ? ContactPatch.applyMerge(current, patch) : ContactPatch.apply(current, patch);
+            var updated = objectMapper.treeToValue(result, ContactSubmission.class);
             return update(contact, updated);
         }).orElse(false);
     }
@@ -102,8 +103,9 @@ public class ContactService {
     }
 
     @Transactional
-    public int patchDraft(UUID id, int revision, JsonNode patch) {
-        if (!patch.isArray() || revision < 0) throw new IllegalArgumentException("Expected a JSON patch array and revision");
+    public int patchDraft(UUID id, int revision, JsonNode patch, boolean merge) {
+        validatePatch(patch, merge);
+        if (revision < 0) throw new IllegalArgumentException("Expected a nonnegative revision");
         var stored = drafts.lock(id).map(objectMapper::readTree);
         JsonNode draft = stored.orElseGet(objectMapper::createArrayNode);
         ArrayNode operations;
@@ -111,17 +113,22 @@ public class ContactService {
         else if (ContactPatch.wrappedDraft(draft)) operations = (ArrayNode) draft.get("operations");
         else operations = objectMapper.createArrayNode();
         int size = operations.size();
-        if (revision != size) {
-            if (revision < size && patch.size() == size - revision) {
-                var suffix = objectMapper.createArrayNode();
-                for (int index = revision; index < size; index++) suffix.add(operations.get(index));
-                if (suffix.equals(patch)) return size;
-            }
+        if (revision > size) throw new DraftConflict();
+        ObjectNode blank = objectMapper.valueToTree(ContactSubmission.blankDraft());
+        var base = ContactPatch.apply(blank, ContactPatch.wrappedDraft(draft) ? draft.get("legacy")
+                : draft.isObject() ? draft : objectMapper.createArrayNode());
+        var prefix = objectMapper.createArrayNode();
+        for (int index = 0; index < revision; index++) prefix.add(operations.get(index));
+        var current = ContactPatch.apply(base, prefix);
+        var batch = merge ? ContactPatch.diff(current, ContactPatch.applyMerge(current, patch)) : (ArrayNode) patch;
+        if (revision < size) {
+            var suffix = objectMapper.createArrayNode();
+            for (int index = revision; index < size; index++) suffix.add(operations.get(index));
+            if (suffix.equals(batch)) return size;
             throw new DraftConflict();
         }
-        ObjectNode blank = objectMapper.valueToTree(ContactSubmission.blankDraft());
-        ContactPatch.apply(ContactPatch.applyDraft(blank, draft), patch);
-        operations.addAll((ArrayNode) patch);
+        ContactPatch.apply(current, batch);
+        operations.addAll(batch);
         if (draft.isObject() && !ContactPatch.wrappedDraft(draft)) {
             draft = objectMapper.createObjectNode().set("legacy", draft).set("operations", operations);
         }
@@ -135,6 +142,12 @@ public class ContactService {
             }
         }
         return operations.size();
+    }
+
+    private static void validatePatch(JsonNode patch, boolean merge) {
+        if (merge ? !patch.isObject() : !patch.isArray()) {
+            throw new IllegalArgumentException(merge ? "Expected a merge patch object" : "Expected a JSON patch array");
+        }
     }
 
     @Transactional

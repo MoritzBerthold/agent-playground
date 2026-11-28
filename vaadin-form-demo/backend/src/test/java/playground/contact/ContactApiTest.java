@@ -91,6 +91,9 @@ class ContactApiTest {
         assertEquals("move", media.at("/examples/movePhone/value/0/op").asString());
         assertEquals("/phones/1", media.at("/examples/movePhone/value/0/from").asString());
         assertEquals("remove", media.at("/examples/deletePhone/value/0/op").asString());
+        var merge = spec.at("/components/requestBodies/ContactPatch/content/application~1merge-patch+json");
+        assertEquals(2, merge.at("/examples/movePhone/value/phones").size());
+        assertEquals(1, merge.at("/examples/deletePhone/value/phones").size());
         assertTrue(spec.at("/components/schemas/ContactPatch/items/oneOf").size() == 4);
         assertTrue(spec.path("paths").path("/api/contacts/drafts/{id}").at("/patch/responses/409").isObject());
         assertTrue(spec.path("paths").path("/api/contacts").at("/post/responses/201/content/application~1json/schema").isObject());
@@ -198,6 +201,50 @@ class ContactApiTest {
                 .andExpect(jsonPath("$.phones[0].number").value("67890"));
         mvc.perform(delete(path)).andExpect(status().isNoContent());
         mvc.perform(get(path)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void mergePatchReplacesArraysRemovesMembersAndPreservesOtherFields() throws Exception {
+        var created = mvc.perform(post("/api/contacts").contentType(MediaType.APPLICATION_JSON).content("""
+                {"fullName":"Merge owner","email":"owner@example.test","notes":"Delete me",
+                 "phones":[{"type":"HOME","number":"12345"},{"type":"WORK","number":"67890"}]}
+                """)).andExpect(status().isCreated()).andReturn();
+        String path = "/api/contacts/" + json.readTree(created.getResponse().getContentAsString()).get("id").asLong();
+        mvc.perform(patch(path).contentType("application/merge-patch+json").content("""
+                {"notes":null,"phones":[{"type":"WORK","number":"67890"}]}
+                """)).andExpect(status().isNoContent());
+        mvc.perform(patch(path).contentType("application/merge-patch+json").content("""
+                {"email":null,"fullName":"Should not persist"}
+                """)).andExpect(status().isBadRequest());
+        mvc.perform(get(path)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.fullName").value("Merge owner"))
+                .andExpect(jsonPath("$.notes").doesNotExist())
+                .andExpect(jsonPath("$.phones.length()").value(1))
+                .andExpect(jsonPath("$.phones[0].number").value("67890"));
+        mvc.perform(delete(path)).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void mergeDraftSharesTheOperationLogAndSupportsAnIdenticalRetry() throws Exception {
+        String path = "/api/contacts/drafts/" + UUID.randomUUID();
+        mvc.perform(patch(path).param("revision", "0").contentType("application/merge-patch+json").content("""
+                {"phones":[{"type":"HOME","number":"12345"},{"type":"WORK","number":"67890"}]}
+                """)).andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(2));
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(patch(path).param("revision", "2").contentType("application/merge-patch+json").content("""
+                    {"phones":[{"type":"WORK","number":"67890"},{"type":"HOME","number":"12345"}]}
+                    """)).andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(3));
+        }
+        mvc.perform(patch(path).param("revision", "2").contentType("application/merge-patch+json").content("""
+                {"notes":null}
+                """)).andExpect(status().isConflict());
+        mvc.perform(patch(path).param("revision", "3").contentType("application/json-patch+json").content("""
+                [{"op":"remove","path":"/phones/1"}]
+                """)).andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(4));
+        mvc.perform(get(path)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[2].op").value("move"))
+                .andExpect(jsonPath("$[3].op").value("remove"));
+        mvc.perform(delete(path)).andExpect(status().isNoContent());
     }
 
     @Test

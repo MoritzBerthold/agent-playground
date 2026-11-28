@@ -8,6 +8,28 @@ function object(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+/** Compute a merge patch for JSON objects. Null member values mean removal. */
+export function diffContactMerge(before, after) {
+  if (!object(after)) return after
+  const old = object(before) ? before : {}
+  const changes = Object.keys(old).filter(key => !Object.hasOwn(after, key)).map(key => [key, null])
+  for (const [key, value] of Object.entries(after)) {
+    if (JSON.stringify(old[key]) !== JSON.stringify(value)) changes.push([key, diffContactMerge(old[key], value)])
+  }
+  return Object.fromEntries(changes)
+}
+
+/** Apply RFC 7396 merge semantics to JSON values without mutating the input. */
+export function applyContactMerge(base, patch) {
+  if (!object(patch)) return patch
+  const members = new Map(object(base) ? Object.entries(base) : [])
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null) members.delete(key)
+    else members.set(key, applyContactMerge(members.get(key), value))
+  }
+  return Object.fromEntries(members)
+}
+
 /** @param {unknown} from @param {unknown} to */
 export function diffContact(from, to) {
   /** @type {Operation[]} */

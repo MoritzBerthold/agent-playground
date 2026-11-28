@@ -45,12 +45,14 @@ class ContactApiDocumentation {
                 .addOneOfItem(new ComposedSchema().allOf(List.of(ref(LEGACY_DRAFT_SCHEMA)))
                         .not(new ObjectSchema().required(List.of("legacy", "operations"))));
         var body = new RequestBody().required(true).description("""
-                Operations run in order and array indexes are zero-based. A move removes the source first,
+                In JSON Patch, operations run in order and array indexes are zero-based. A move removes the source first,
                 then inserts at the destination. Use '-' to append with add or move. Escape '~' as '~0'
                 and '/' as '~1' in property names. Supply non-root paths. A failed operation rejects the batch.
+                JSON Merge Patch accepts an object and replaces arrays wholesale.
                 """).content(new Content()
                 .addMediaType("application/json-patch+json", patchMedia())
-                .addMediaType("application/json", patchMedia()));
+                .addMediaType("application/json", patchMedia())
+                .addMediaType(ContactController.MERGE_PATCH, mergePatchMedia()));
         return new OpenAPI().info(new Info().title("Contact API").version("1.0")
                 .description("Manage saved contacts and revisioned drafts for both the Angular and Vaadin forms."))
                 .components(new Components()
@@ -91,5 +93,22 @@ class ContactApiDocumentation {
 
     private static Example example(String summary, Map<String, ?> operation) {
         return new Example().summary(summary).value(List.of(operation));
+    }
+
+    private static MediaType mergePatchMedia() {
+        var first = Map.of("type", "MOBILE", "number", "+12025550120");
+        var second = Map.of("type", "WORK", "number", "+12025550121");
+        return new MediaType().schema(new ObjectSchema().description("""
+                JSON Merge Patch for a contact object. Omitted members are unchanged, null removes a member,
+                and an array replaces the entire previous array. An empty array removes every row.
+                """))
+                .addExamples("movePhone", new Example().summary("Replace the phone array in the new order")
+                        .value(Map.of("phones", List.of(second, first))))
+                .addExamples("deletePhone", new Example().summary("Keep only the second phone")
+                        .value(Map.of("phones", List.of(second))))
+                .addExamples("clearPhones", new Example().summary("Remove every phone row")
+                        .value(Map.of("phones", List.of())))
+                .addExamples("removeNotes", new Example().summary("Remove notes")
+                        .value(java.util.Collections.singletonMap("notes", null)));
     }
 }

@@ -135,16 +135,24 @@ try {
   await fetchWhenReady(origin, web)
 
   const saves = []
+  const benchmarking = process.argv.includes('--benchmark')
   const browser = await chromium.launch()
   try {
-    await exerciseForm(browser, origin, 'Angular', 'angular-contact-form', saves)
-    await exerciseForm(browser, origin, 'Vaadin', 'contact-form', saves)
+    if (benchmarking) {
+      const { benchmarkUi } = await import('../../../../vaadin-form-demo/benchmarks/ui.mjs')
+      await benchmarkUi(browser, origin)
+    } else {
+      await exerciseForm(browser, origin, 'Angular', 'angular-contact-form', saves)
+      await exerciseForm(browser, origin, 'Vaadin', 'contact-form', saves)
+    }
   } finally {
     await browser.close()
   }
   await stop(api)
-  await verifyRows(jars, database, saves)
-  console.log(`Verified ${fields.length} bound inputs in both forms across ${saves.length} committed rows.`)
+  if (!benchmarking) {
+    await verifyRows(jars, database, saves)
+    console.log(`Verified ${fields.length} bound inputs in both forms across ${saves.length} committed rows.`)
+  }
 } finally {
   await Promise.all(services.map(stop))
   await rm(scratch, { recursive: true, force: true, maxRetries: 3 })

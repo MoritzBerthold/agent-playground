@@ -153,7 +153,7 @@ export class AngularContactForm {
   private current = this.submission()
   private baseline = this.current
   private baselineFields = fields(this.baseline)
-  private draftBase = this.baseline
+  private draftBase: unknown = this.baseline
   private draftRevision = 0
   private pendingDraft?: { snapshot: ContactSubmission; patch: ContactPatch }
   private readonly history = new ContactHistory<Change>()
@@ -197,11 +197,13 @@ export class AngularContactForm {
             ? patch['operations'] : null
           const base = operations && isObject(patch)
             ? this.readPatchedDraft(this.baseline, patch['legacy']) : this.baseline
-          const draft = base && this.readPatchedDraft(base, operations ?? patch)
+          const batch = operations ?? patch
+          const stored = base && (Array.isArray(batch) ? applyContactPatch(base, batch) : batch)
+          const draft = this.readPatchedDraft(this.baseline, stored)
           if (!draft) throw new Error('Invalid contact draft patch')
           this.writeSubmission(draft)
           this.record('You', false)
-          this.draftBase = this.current
+          this.draftBase = Array.isArray(batch) ? stored : this.current
           this.draftRevision = operations?.length ?? (Array.isArray(patch) ? patch.length : 0)
           this.restoreHistory(draft)
           this.draftStatus.set('Draft restored.')

@@ -40,6 +40,17 @@ Angular and Vaadin both call `/vaadin/api/contacts`. `POST /` creates a contact.
 
 Open [Swagger UI](http://127.0.0.1:18080/vaadin/swagger-ui/index.html) to try the API, or fetch the generated [OpenAPI JSON](http://127.0.0.1:18080/vaadin/v3/api-docs) or [YAML](http://127.0.0.1:18080/vaadin/v3/api-docs.yaml). Springdoc discovers routes and models at runtime. The controller and `ContactApiDocumentation` supply the patch examples, response details, and legacy draft formats.
 
+Both PATCH endpoints accept JSON Merge Patch (RFC 7386, superseded by RFC 7396) as `application/merge-patch+json`. Merge Patch leaves omitted members alone, deletes object members set to `null`, and replaces an array with the array sent in the request. Send `{"phones":[]}` to clear the list. A saved contact is validated before the patch commits. For drafts, the response revision counts the JSON Patch operations produced by the merge, and both formats can be used on the same draft.
+
+From the repository root, run the patch-only and browser benchmarks with:
+
+```sh
+node vaadin-form-demo/benchmarks/patch.mjs
+node .agents/skills/verify-contact-persistence/scripts/verify.mjs --benchmark
+```
+
+The patch-only benchmark measures JavaScript generation and application separately and reports UTF-8 JSON payload sizes. The browser benchmark opens fresh Angular and Vaadin drafts, edits, moves, and deletes phone rows, and verifies the form and persisted values after each edit. Both arms use their real form bindings. The benchmark intercepts the resulting JSON Patch and translates it to Merge Patch only in the merge arm, so the UI numbers include that adapter as well as browser, autosave, API, and database work. The report separates adapter and HTTP time. It uses loopback, development builds, temporary H2, one active editor, one warmup, and seven measured rounds per arm.
+
 Angular serves the page and proxies `/vaadin/**` to Spring Boot on port 18080. Keep the API paths, exporter module, and Vaadin session traffic on that same origin. For a deployed Angular build, configure this route in the reverse proxy that serves the Angular assets.
 
 The database file is `backend/data/contacts.mv.db` when you start the backend from its directory.

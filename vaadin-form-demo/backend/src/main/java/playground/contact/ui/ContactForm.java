@@ -289,8 +289,9 @@ public class ContactForm extends VerticalLayout {
             if (document.isEmpty()) throw new IllegalStateException("Draft request failed");
             JsonNode patch = json.readTree(document);
             if (!patch.isNull()) {
-                writeSubmission(ContactPatch.applyDraft((ObjectNode) baseline, patch));
-                draftBase = json.valueToTree(readValues());
+                var stored = ContactPatch.applyDraft((ObjectNode) baseline, patch);
+                writeSubmission(ContactPatch.apply((ObjectNode) baseline, stored));
+                draftBase = stored;
                 if (!restoreHistory(journal)) recordChanges("You");
                 draftStatus.setText("Draft restored.");
             }

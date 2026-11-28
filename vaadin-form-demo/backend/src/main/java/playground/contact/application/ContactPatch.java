@@ -105,6 +105,23 @@ public final class ContactPatch {
         return result;
     }
 
+    public static ObjectNode applyMerge(ObjectNode base, JsonNode patch) {
+        if (!patch.isObject()) throw new IllegalArgumentException("A contact merge patch must be an object");
+        return mergeObject(base, patch);
+    }
+
+    private static ObjectNode mergeObject(JsonNode base, JsonNode patch) {
+        ObjectNode result = base instanceof ObjectNode object ? object.deepCopy() : JsonNodeFactory.instance.objectNode();
+        patch.properties().forEach(field -> {
+            String key = field.getKey();
+            JsonNode value = field.getValue();
+            if (value.isNull()) result.remove(key);
+            else if (value.isObject()) result.set(key, mergeObject(result.get(key), value));
+            else result.set(key, value.deepCopy());
+        });
+        return result;
+    }
+
     public static ObjectNode applyDraft(ObjectNode base, JsonNode draft) {
         return wrappedDraft(draft) ? apply(apply(base, draft.get("legacy")), draft.get("operations"))
                 : apply(base, draft);
