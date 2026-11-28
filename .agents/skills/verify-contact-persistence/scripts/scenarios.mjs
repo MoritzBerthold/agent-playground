@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { setTimeout as delay } from 'node:timers/promises'
 
 const profile = [
   { path: 'fullName', label: 'Full name', column: 'full_name', values: ['Person A', 'Person B'] },
@@ -87,6 +88,43 @@ async function openTab(form, name) {
   const tab = form.getByRole('tab', { name, exact: true })
   await tab.click({ timeout: 60000 })
   await form.getByRole('tab', { name, exact: true, selected: true }).waitFor()
+  if (await form.evaluate(element => element.localName === 'contact-form')) {
+    // Vaadin can select the tab on the client before the server has processed it.
+    await form.page().waitForFunction(() => {
+      const clients = Object.values(window.Vaadin?.Flow?.clients ?? {}).filter(client => typeof client.isActive === 'function')
+      return clients.length > 0 && clients.every(client => !client.isActive())
+    })
+  }
+}
+
+async function draftId(page, frontend) {
+  const id = await page.evaluate(key => sessionStorage.getItem(key), `${frontend}-contact-draft`)
+  assert.ok(id, `${frontend} draft ID`)
+  return id
+}
+
+async function savedDraftPatch(page, form, frontend) {
+  await form.getByText('Draft saved.', { exact: true }).waitFor()
+  const id = await draftId(page, frontend)
+  const response = await page.request.get(new URL(`/vaadin/api/contacts/drafts/${id}`, page.url()).href)
+  assert.equal(response.status(), 200, `${frontend} saved draft exists`)
+  const patch = await response.json()
+  assert.ok(Array.isArray(patch), `${frontend} saves a JSON Patch operation list`)
+  return patch
+}
+
+async function checkPhonePatch(page, button, id, previous, operation, test) {
+  const [response] = await Promise.all([
+    page.waitForResponse(response => response.request().method() === 'PATCH' &&
+      new URL(response.url()).pathname === `/vaadin/api/contacts/drafts/${id}`, { timeout: 10000 }),
+    button.click(),
+  ])
+  const request = response.request()
+  assert.equal(request.headers()['content-type'], 'application/json-patch+json', test)
+  assert.equal(new URL(request.url()).searchParams.get('revision'), String(previous.length), test)
+  assert.deepEqual(request.postDataJSON(), [operation], test)
+  assert.equal(response.status(), 200, test)
+  assert.equal((await response.json()).revision, previous.length + 1, test)
 }
 
 async function editPhones(page, form, test, values, extraRow) {
@@ -103,10 +141,65 @@ async function editPhones(page, form, test, values, extraRow) {
     await add.click()
     await form.getByRole('group', { name: 'Phone 4', exact: true }).waitFor()
     assert.equal(await add.isEnabled(), false, `${test} phone limit`)
-    await form.getByRole('button', { name: 'Remove phone 1' }).click()
+    await form.getByRole('button', { name: 'Remove phone 4' }).click()
     await form.getByRole('button', { name: 'Remove phone 3' }).click()
     await form.getByRole('group', { name: 'Phone 3', exact: true }).waitFor({ state: 'hidden' })
-    await fillFields(page, visibleRows.nth(1), phoneRows[0], values)
+
+    const numbers = visibleRows.getByRole('textbox', { name: 'Phone number' })
+    const assertOrder = async (expected) => {
+      const deadline = Date.now() + 5000
+      let actual = await numbers.evaluateAll(inputs => inputs.map(input => input.value))
+      while (JSON.stringify(actual) !== JSON.stringify(expected) && Date.now() < deadline) {
+        await delay(50)
+        actual = await numbers.evaluateAll(inputs => inputs.map(input => input.value))
+      }
+      assert.deepEqual(actual, expected, `${test} phone order`)
+    }
+    const [first, second] = phoneRows.map(row => values.get(row[1].path))
+    const undo = form.getByRole('button', { name: 'Undo change' })
+    const redo = form.getByRole('button', { name: 'Redo change' })
+    const frontend = test.startsWith('Vaadin,') ? 'vaadin' : 'angular'
+    const id = await draftId(page, frontend)
+    const beforeMove = await savedDraftPatch(page, form, frontend)
+    const move = { op: 'move', from: '/phones/1', path: '/phones/0' }
+    await checkPhonePatch(page, form.getByRole('button', { name: 'Move phone 1 down' }), id, beforeMove,
+      move, `${test} move sends only its positions`)
+    await assertOrder([second, first])
+    const moved = await savedDraftPatch(page, form, frontend)
+    assert.deepEqual(moved.slice(beforeMove.length), [move],
+      `${test} moving a row stores only its positions`)
+    await undo.click()
+    await assertOrder([first, second])
+    await form.getByRole('button', { name: 'Move phone 2 up' }).click()
+    await assertOrder([second, first])
+    await undo.click()
+    await assertOrder([first, second])
+    await redo.click()
+    await assertOrder([second, first])
+    const reorderedPatch = await savedDraftPatch(page, form, frontend)
+    const remove = { op: 'remove', path: '/phones/0' }
+    await checkPhonePatch(page, form.getByRole('button', { name: 'Remove phone 1' }), id, reorderedPatch,
+      remove, `${test} deletion sends only its position`)
+    await assertOrder([first])
+    const removed = await savedDraftPatch(page, form, frontend)
+    assert.deepEqual(removed.slice(reorderedPatch.length), [remove],
+      `${test} deleting a row stores only its position`)
+    await undo.click()
+    await assertOrder([second, first])
+    await redo.click()
+    await assertOrder([first])
+    await form.getByRole('button', { name: 'Remove phone 1' }).click()
+    await assertOrder([])
+    const patch = await savedDraftPatch(page, form, frontend)
+    assert.deepEqual(patch.at(-1), { op: 'remove', path: '/phones/0' }, `${test} patch removes the last row`)
+    await page.reload()
+    await form.getByText('Draft restored.', { exact: true }).waitFor()
+    await openTab(form, 'Reachability')
+    await assertOrder([])
+    await undo.click()
+    await assertOrder([first])
+    await undo.click()
+    await assertOrder([second, first])
   }
   await checkInventory(form, [email, ...phoneRows.flat()], `${test} Reachability`)
 }
@@ -154,7 +247,10 @@ export async function exerciseForm(browser, origin, name, selector, saves) {
         await marker('AI chat').waitFor()
         assert.equal(await notes.inputValue(), 'Suggested by chat', 'AI patch overlays notes')
         assert.equal(await fullName.inputValue(), values.get('fullName'))
-        await form.getByText('Draft saved.', { exact: true }).waitFor()
+        const patch = await savedDraftPatch(page, form, name.toLowerCase())
+        assert.deepEqual([...new Set(patch.map(operation => operation.path))].sort(), ['/fullName', '/notes'],
+          `${test} draft stores only fields changed by the user and AI`)
+        assert.deepEqual(patch.at(-1), { op: 'replace', path: '/notes', value: 'Suggested by chat' })
         await page.reload()
         await form.getByText('Draft restored.', { exact: true }).waitFor()
         assert.equal(await notes.inputValue(), 'Suggested by chat', 'Reload restores the draft')
@@ -238,7 +334,26 @@ export async function exerciseForm(browser, origin, name, selector, saves) {
       }
 
       const [previousConfirmation] = await confirmation.allTextContents()
-      await save.click()
+      if (extraRow) {
+        const patch = await savedDraftPatch(page, form, name.toLowerCase())
+        const preferencePaths = [...new Set(patch.map(operation => operation.path)
+          .filter(path => path.startsWith('/preferences/'))
+          .map(path => path.split('/').slice(0, 3).join('/')))].sort()
+        assert.deepEqual(preferencePaths, [
+          '/preferences/contactWindow', '/preferences/followUpDate', '/preferences/interests', '/preferences/priority',
+        ], `${test} preference patch omits unchanged defaults`)
+      }
+      const savedDraftId = await draftId(page, name.toLowerCase())
+      const [response] = await Promise.all([
+        page.waitForResponse(response => {
+          const url = new URL(response.url())
+          return response.request().method() === 'POST' && url.pathname === '/vaadin/api/contacts' &&
+            url.searchParams.get('draftId') === savedDraftId
+        }, { timeout: 10000 }),
+        save.click(),
+      ])
+      assert.equal(response.status(), 201, `${test} outer save uses the shared create endpoint`)
+      const created = await response.json()
       const saved = previousConfirmation ? confirmation.filter({ hasNotText: previousConfirmation }) : confirmation
       const message = await saved.innerText({ timeout: 5000 }).catch(async (error) => {
         const statuses = await form.getByRole('status').allTextContents()
@@ -248,12 +363,14 @@ export async function exerciseForm(browser, origin, name, selector, saves) {
         throw new Error(`${test}: save did not complete in ${tab}: ${[...statuses, ...invalid].join(' ')}`, { cause: error })
       })
       const id = Number(message.match(/#(\d+)/)[1])
+      assert.equal(id, created.id, `${test} confirms the ID returned by the create endpoint`)
       assert.equal(await form.locator('.change-source, [data-change-source]').count(), 0, 'Save clears change indicators')
       assert.equal(await form.getByRole('button', { name: 'Undo change' }).isEnabled(), false, 'Save clears undo history')
       assert.equal(await form.getByRole('button', { name: 'Redo change' }).isEnabled(), false, 'Save clears redo history')
       const storedPhones = optional ? [] : phoneRows.map((row) => row.map(({ path }) => values.get(path)))
       if (extraRow) storedPhones.reverse()
-      saves.push({ id, test, values, optional, storedPhones,
+      const nextDraftId = await draftId(page, name.toLowerCase())
+      saves.push({ id, test, values, optional, storedPhones, savedDraftId, nextDraftId,
         storedInterests: interestOptions.filter(({ path }) => values.get(path)).map(({ code }) => code),
         storedReferences: references.filter(({ path }) => values.get(path) !== null).map(({ code, path }) => [code, values.get(path)]),
       })

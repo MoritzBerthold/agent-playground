@@ -69,7 +69,7 @@ async function verifyRows(jars, database, saves) {
     'SELECT contact_id, position, phone_type, phone_number FROM contact_phones ORDER BY contact_id, position',
     'SELECT contact_id, position, interest FROM contact_interests ORDER BY contact_id, position',
     'SELECT contact_id, reference_kind, reference_value FROM contact_references ORDER BY contact_id, reference_kind',
-    'SELECT COUNT(*) FROM contact_drafts'])
+    'SELECT 0, CAST(id AS VARCHAR) FROM contact_drafts ORDER BY id'])
   const tables = Array.from({ length: 5 }, () => new Map())
   for (const line of result.split(/\r?\n/).filter(Boolean)) {
     const [query, id, ...values] = line.split('\t')
@@ -78,8 +78,7 @@ async function verifyRows(jars, database, saves) {
     if (!table.has(contact)) table.set(contact, [])
     table.get(contact).push(values.map((value) => value === '-' ? null : Buffer.from(value, 'base64').toString('utf8')))
   }
-  const [contacts, phones, interests, references, draftCounts] = tables
-  assert.deepEqual([...draftCounts.keys()], [0], 'Successful saves remove the finished drafts')
+  const [contacts, phones, interests, references, drafts] = tables
   assert.deepEqual([...contacts.keys()], saves.map(({ id }) => id), 'Exactly one row per outer save')
   for (const { id, test, values, optional, storedPhones, storedInterests, storedReferences } of saves) {
     const contact = contacts.get(id)
@@ -94,6 +93,13 @@ async function verifyRows(jars, database, saves) {
     assert.deepEqual(interests.get(id) ?? [], storedInterests.map((interest, position) => [String(position), interest]), `${test}, row ${id}: selected interests`)
     assert.deepEqual(references.get(id) ?? [], storedReferences, `${test}, row ${id}: reference keys and values`)
   }
+  const remainingDrafts = (drafts.get(0) ?? []).flat().map(id => {
+    const saved = saves.find(save => save.savedDraftId === id)
+    if (saved) return `${id} was active during ${saved.test}`
+    const next = saves.find(save => save.nextDraftId === id)
+    return next ? `${id} was active after ${next.test}` : `${id} did not match a browser draft ID`
+  })
+  assert.deepEqual(remainingDrafts, [], 'Successful saves remove all drafts created by the scenario')
 }
 
 const scratch = await mkdtemp(join(tmpdir(), 'verify-contact-persistence-'))
@@ -111,7 +117,8 @@ try {
   const database = `jdbc:h2:file:${join(scratch, 'contacts').replaceAll('\\', '/')}`
   const api = launch(java, ['-cp', [join(backend, 'target', 'classes'), ...jars].join(delimiter), 'playground.contact.ContactApplication'], {
     cwd: backend,
-    env: { ...process.env, SERVER_PORT: String(backendPort), SPRING_DATASOURCE_URL: database,
+    // The browser gets a commit response before the default H2 flush, and Windows can kill Java without a shutdown hook.
+    env: { ...process.env, SERVER_PORT: String(backendPort), SPRING_DATASOURCE_URL: `${database};WRITE_DELAY=0`,
       SPRING_DATASOURCE_USERNAME: 'sa', SPRING_DATASOURCE_PASSWORD: '' },
   })
   services.push(api)
