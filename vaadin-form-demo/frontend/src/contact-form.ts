@@ -146,6 +146,7 @@ export class AngularContactForm {
   protected readonly canUndo = signal(false)
   protected readonly canRedo = signal(false)
   protected readonly draftStatus = signal('')
+  protected readonly draftUnavailable = signal(false)
   protected readonly chatReply = signal('')
   private readonly draftKey = 'angular-contact-draft'
   private readonly journalKey = 'angular-contact-edit-history'
@@ -190,6 +191,7 @@ export class AngularContactForm {
         this.bindRules(control, [{ path: 'references.*', values: () => isNonBlank(control.value) ? [control.value] : [] }])
       }
       this.status.set({ kind: 'info', message: '' })
+      this.form.valueChanges.subscribe(() => this.record('You'))
       try {
         const patch = await this.api.loadDraft(this.draftId)
         if (patch) {
@@ -209,10 +211,10 @@ export class AngularContactForm {
           this.draftStatus.set('Draft restored.')
         }
       } catch {
-        this.draftStatus.set('Could not restore the draft. Reload to retry.')
+        this.draftUnavailable.set(true)
+        this.draftStatus.set('Could not restore the draft. Reload to retry or reset it.')
         return
       }
-      this.form.valueChanges.subscribe(() => this.record('You'))
       sessionStorage.setItem(this.draftKey, this.draftId)
       this.ready.set(true)
     } catch {
@@ -505,6 +507,53 @@ export class AngularContactForm {
     return this.staticControls.get(path)
   }
 
+  protected async resetDraft(chatForm: HTMLFormElement) {
+    if ((!this.ready() && !this.draftUnavailable()) || this.saving() ||
+        !window.confirm('Discard this draft and its edit history?')) return
+    this.saving.set(true)
+    try {
+      clearTimeout(this.draftTimer)
+      await this.draftWrite
+      await this.api.deleteDraft(this.draftId)
+      this.clearDraft()
+      chatForm.reset()
+      this.draftUnavailable.set(false)
+      this.ready.set(true)
+      this.status.set({ kind: 'info', message: 'Draft reset.' })
+    } catch {
+      this.status.set({ kind: 'error', message: 'Could not reset the draft. Please try again.' })
+    } finally {
+      this.saving.set(false)
+    }
+  }
+
+  private clearDraft() {
+    this.applying = true
+    try {
+      this.phones.clear()
+      this.form.reset()
+      this.detailsForm.reset()
+    } finally {
+      this.applying = false
+    }
+    this.draftId = crypto.randomUUID()
+    sessionStorage.setItem(this.draftKey, this.draftId)
+    sessionStorage.removeItem(this.journalKey)
+    this.current = this.submission()
+    this.baseline = this.current
+    this.baselineFields = fields(this.baseline)
+    this.draftBase = this.current
+    this.draftRevision = 0
+    this.pendingDraft = undefined
+    this.history.restore([], [])
+    this.marks.set(new Map())
+    this.updateHistoryButtons()
+    this.draftStatus.set('')
+    this.chatReply.set('')
+    this.detailErrors.clear()
+    this.activeTab.set('profile')
+  }
+
   protected async save() {
     if (!this.ready() || this.saving()) return
     this.form.markAllAsTouched()
@@ -519,26 +568,7 @@ export class AngularContactForm {
       clearTimeout(this.draftTimer)
       await this.draftWrite
       const id = await this.api.save({ ...this.submission(), references: this.referenceValues() }, this.draftId)
-      this.applying = true
-      this.phones.clear()
-      this.form.reset()
-      this.applying = false
-      this.draftId = crypto.randomUUID()
-      sessionStorage.setItem(this.draftKey, this.draftId)
-      sessionStorage.removeItem(this.journalKey)
-      this.current = this.submission()
-      this.baseline = this.current
-      this.baselineFields = fields(this.baseline)
-      this.draftBase = this.current
-      this.draftRevision = 0
-      this.pendingDraft = undefined
-      this.history.restore([], [])
-      this.marks.set(new Map())
-      this.updateHistoryButtons()
-      this.draftStatus.set('')
-      this.chatReply.set('')
-      this.detailErrors.clear()
-      this.activeTab.set('profile')
+      this.clearDraft()
       this.status.set({ kind: 'info', message: `Saved contact #${id}.` })
     } catch (error) {
       this.scheduleDraft()

@@ -96,6 +96,10 @@ public class ContactForm extends VerticalLayout {
     private final Map<ReferenceKind, TextField> referenceInputs = new EnumMap<>(ReferenceKind.class);
     private final Paragraph draftStatus = new Paragraph();
     private final Paragraph chatReply = new Paragraph();
+    private final Select<String> chatField = new Select<>();
+    private final TextField chatInput = new TextField("Simulated AI chat");
+    private final Button save = new Button("Save contact", event -> saveContact());
+    private final VerticalLayout chat;
     private final Button undo = new Button("Undo change", event ->
             getElement().executeJs("window.vaadinContactHistory.step(this, 'undo')"));
     private final Button redo = new Button("Redo change", event ->
@@ -109,6 +113,7 @@ public class ContactForm extends VerticalLayout {
     private boolean applying;
     private boolean waitingForDraft = true;
     private boolean saving;
+    private boolean resetting;
 
     public ContactForm(Validator validator) {
         setPadding(false);
@@ -139,7 +144,6 @@ public class ContactForm extends VerticalLayout {
         binder.bind(referenceValues, "references");
 
         editDetails.getElement().setAttribute("aria-haspopup", "dialog");
-        Button save = new Button("Save contact", event -> saveContact());
         save.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
         status.getElement().setAttribute("role", "status");
         status.addClassName("contact-status");
@@ -158,7 +162,6 @@ public class ContactForm extends VerticalLayout {
         updateHistoryButtons();
         draftStatus.getElement().setAttribute("role", "status");
         draftStatus.addClassName("contact-status");
-        var chatField = new Select<String>();
         chatField.setLabel("Field to update");
         chatField.setWidthFull();
         chatField.setItems("notes", "fullName", "email");
@@ -168,11 +171,10 @@ public class ContactForm extends VerticalLayout {
             default -> "Notes";
         });
         chatField.setValue("notes");
-        var chatInput = new TextField("Simulated AI chat");
         chatInput.setMaxLength(2000);
         chatInput.setWidthFull();
         chatReply.getElement().setAttribute("role", "status");
-        var chat = tabContent(chatField, chatInput, new Button("Send to AI chat", event -> {
+        chat = tabContent(chatField, chatInput, new Button("Send to AI chat", event -> {
             String message = chatInput.getValue().strip();
             if (message.isEmpty()) return;
             ArrayNode patch = json.createArrayNode();
@@ -183,7 +185,7 @@ public class ContactForm extends VerticalLayout {
             chatInput.clear();
         }), chatReply);
         chat.getElement().setAttribute("data-contact-chat", "");
-        var actions = new Div(undo, redo, save);
+        var actions = new Div(undo, redo, new Button("Reset draft", event -> resetDraft()), save);
         actions.addClassName("contact-actions");
         add(tabs, actions, status, draftStatus, chat, detailsDialog);
         setEnabled(false);
@@ -249,6 +251,10 @@ public class ContactForm extends VerticalLayout {
     }
 
     private void recordChanges(String source) {
+        recordChanges(source, true);
+    }
+
+    private void recordChanges(String source, boolean saveDraft) {
         if (applying || current == null) return;
         JsonNode next = json.valueToTree(readValues());
         if (next.equals(current)) return;
@@ -261,7 +267,7 @@ public class ContactForm extends VerticalLayout {
         redoCount = 0;
         updateHistoryButtons();
         current = next;
-        autosave();
+        if (saveDraft) autosave();
     }
 
     private void refreshMarks(String source, JsonNode next) {
@@ -292,13 +298,19 @@ public class ContactForm extends VerticalLayout {
                 var stored = ContactPatch.applyDraft((ObjectNode) baseline, patch);
                 writeSubmission(ContactPatch.apply((ObjectNode) baseline, stored));
                 draftBase = stored;
-                if (!restoreHistory(journal)) recordChanges("You");
+                if (!restoreHistory(journal)) recordChanges("You", false);
                 draftStatus.setText("Draft restored.");
             }
             setEnabled(true);
         } catch (RuntimeException exception) {
             logger.warn("Could not restore the contact draft", exception);
-            draftStatus.setText("Could not restore the draft. Reload to retry.");
+            setEnabled(true);
+            tabs.getElement().setEnabled(false);
+            chat.setEnabled(false);
+            save.setEnabled(false);
+            undo.setEnabled(false);
+            redo.setEnabled(false);
+            draftStatus.setText("Could not restore the draft. Reload to retry or reset it.");
         }
     }
 
@@ -544,7 +556,7 @@ public class ContactForm extends VerticalLayout {
     }
 
     private void saveContact() {
-        if (saving || detailsDialog.isOpened()) {
+        if (saving || resetting || detailsDialog.isOpened()) {
             return;
         }
         status.setText("");
@@ -582,10 +594,44 @@ public class ContactForm extends VerticalLayout {
             status.setText("Could not save the contact. Please try again.");
             return;
         }
+        clearDraft();
+        status.setText("Saved contact #" + id + ".");
+    }
+
+    private void resetDraft() {
+        if (saving || resetting || detailsDialog.isOpened()) return;
+        resetting = true;
+        setEnabled(false);
+        getElement().executeJs("window.vaadinContactHistory.discard(this)");
+    }
+
+    @ClientCallable(DisabledUpdateMode.ALWAYS)
+    public void finishReset(String result) {
+        if (!resetting) return;
+        resetting = false;
+        setEnabled(true);
+        if ("cancelled".equals(result)) return;
+        if (!"discarded".equals(result)) {
+            status.setText("Could not reset the draft. Please try again.");
+            return;
+        }
+        clearDraft();
+        status.setText("Draft reset.");
+    }
+
+    private void clearDraft() {
+        tabs.getElement().setEnabled(true);
+        chat.setEnabled(true);
+        save.setEnabled(true);
         binder.readRecord(null);
         phones.clear();
         resetPreferences();
         referencesBinder.readBean(null);
+        detailsBinder.readRecord(null);
+        addressBinder.readRecord(null);
+        detailsStatus.setText("");
+        chatInput.clear();
+        chatField.setValue("notes");
         tabs.setSelectedTab(profileTab);
         draftId = UUID.randomUUID();
         current = json.valueToTree(readValues());
@@ -599,6 +645,5 @@ public class ContactForm extends VerticalLayout {
         draftStatus.setText("");
         chatReply.setText("");
         getElement().executeJs("window.vaadinContactHistory.reset(this, $0)", draftId.toString());
-        status.setText("Saved contact #" + id + ".");
     }
 }

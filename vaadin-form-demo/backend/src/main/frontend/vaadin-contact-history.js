@@ -93,6 +93,22 @@ window.vaadinContactHistory = {
     }
     form.$server.finishSave(savedId)
   },
+  async discard(form) {
+    if (!window.confirm('Discard this draft and its edit history?')) {
+      await form.$server.finishReset('cancelled')
+      return
+    }
+    const state = drafts.get(form)
+    await state.write
+    let result = 'failed'
+    try {
+      const response = await fetch(`${contactApiPath}/drafts/${state.id}`, { method: 'DELETE' })
+      if (response.ok || response.status === 404) result = 'discarded'
+    } catch {
+      // Keep the form and queued operations available for a retry.
+    }
+    await form.$server.finishReset(result)
+  },
   reset(form, id) {
     histories.get(form).restore([], [])
     drafts.set(form, { id, revision: 0, pending: [], write: Promise.resolve() })

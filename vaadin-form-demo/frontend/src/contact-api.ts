@@ -130,6 +130,14 @@ export class ContactApi {
     return revision + patch.length
   }
 
+  async deleteDraft(id: string) {
+    try {
+      await firstValueFrom(this.http.delete<void>(`${this.path}/drafts/${id}`))
+    } catch (error) {
+      if (!(error instanceof HttpErrorResponse && error.status === 404)) throw error
+    }
+  }
+
   async save(submission: ContactSubmission, draftId: string): Promise<number> {
     const result = await firstValueFrom(this.http.post<unknown>(this.path, submission, { params: { draftId } }))
     if (!isObject(result) || typeof result['id'] !== 'number') {

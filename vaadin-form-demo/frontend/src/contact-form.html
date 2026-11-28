@@ -123,14 +123,20 @@
     <div class="form-actions">
       <button type="button" class="secondary" [disabled]="!canUndo()" (click)="stepHistory('undo')">Undo change</button>
       <button type="button" class="secondary" [disabled]="!canRedo()" (click)="stepHistory('redo')">Redo change</button>
+      @if (!draftUnavailable()) {
+        <button type="button" class="secondary" (click)="resetDraft(chatForm)">Reset draft</button>
+      }
       <button type="submit">Save contact</button>
     </div>
   </fieldset>
+  @if (draftUnavailable()) {
+    <button type="button" class="secondary" [disabled]="saving()" (click)="resetDraft(chatForm)">Reset draft</button>
+  }
   <p [attr.role]="status().kind === 'error' ? 'alert' : 'status'">{{ status().message }}</p>
   <p role="status">{{ draftStatus() }}</p>
 </form>
 
-<form data-contact-chat (submit)="$event.preventDefault(); simulateChat(chatField.value, chatMessage)">
+<form #chatForm data-contact-chat (submit)="$event.preventDefault(); simulateChat(chatField.value, chatMessage)">
   <fieldset [disabled]="!ready() || saving()">
     <div class="field">
       <label for="angular-chat-field">Field to update</label>
