@@ -7,7 +7,7 @@ import { basename, delimiter, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
-import { contactColumns, exerciseForm, fields, schemaPaths } from './scenarios.mjs'
+import { contactColumns, exerciseForm, fields, schemaPaths, verifyMergeDraft } from './scenarios.mjs'
 
 const backend = fileURLToPath(new URL('../../../../vaadin-form-demo/backend/', import.meta.url))
 const frontend = fileURLToPath(new URL('../../../../vaadin-form-demo/frontend/', import.meta.url))
@@ -135,6 +135,7 @@ try {
   await fetchWhenReady(origin, web)
 
   const saves = []
+  const mergeFailures = []
   const benchmarking = process.argv.includes('--benchmark')
   const browser = await chromium.launch()
   try {
@@ -144,6 +145,14 @@ try {
     } else {
       await exerciseForm(browser, origin, 'Angular', 'angular-contact-form', saves)
       await exerciseForm(browser, origin, 'Vaadin', 'contact-form', saves)
+      for (const [name, selector] of [['Angular', 'angular-contact-form'], ['Vaadin', 'contact-form']]) {
+        try {
+          await verifyMergeDraft(browser, origin, name, selector)
+          console.log(`Verified Merge Patch replay, subsequent edits, and draft reset in ${name}.`)
+        } catch (error) {
+          mergeFailures.push(new Error(`${name} Merge Patch draft verification failed`, { cause: error }))
+        }
+      }
     }
   } finally {
     await browser.close()
@@ -152,6 +161,7 @@ try {
   if (!benchmarking) {
     await verifyRows(jars, database, saves)
     console.log(`Verified ${fields.length} bound inputs in both forms across ${saves.length} committed rows.`)
+    if (mergeFailures.length) throw new AggregateError(mergeFailures, 'Merge Patch draft verification failed')
   }
 } finally {
   await Promise.all(services.map(stop))

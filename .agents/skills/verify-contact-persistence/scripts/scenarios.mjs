@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const profile = [
@@ -111,6 +112,136 @@ async function savedDraftPatch(page, form, frontend) {
   const patch = await response.json()
   assert.ok(Array.isArray(patch), `${frontend} saves a JSON Patch operation list`)
   return patch
+}
+
+export async function verifyMergeDraft(browser, origin, name, selector) {
+  const page = await browser.newPage()
+  const id = randomUUID()
+  const draft = new URL(`/vaadin/api/contacts/drafts/${id}`, origin).href
+  let recoveryDraft
+  const merge = (revision, data) => page.request.patch(`${draft}?revision=${revision}`, {
+    headers: { 'content-type': 'application/merge-patch+json' }, data,
+  })
+  async function storedOperations() {
+    const response = await page.request.get(draft)
+    assert.equal(response.status(), 200)
+    return response.json()
+  }
+  try {
+    const phones = ['+12025550120', '+12025550121', '+12025550122'].map(number => ({ type: 'MOBILE', number }))
+    const seeded = await merge(0, { notes: 'Seeded note', phones })
+    assert.equal(seeded.status(), 200)
+    const initial = await storedOperations()
+    assert.equal((await seeded.json()).revision, initial.length)
+    const change = { notes: null, phones: [phones[2], phones[0]] }
+    const updated = await merge(initial.length, change)
+    assert.equal(updated.status(), 200)
+    const operations = await storedOperations()
+    assert.equal((await updated.json()).revision, operations.length)
+    assert.deepEqual(operations.slice(0, initial.length), initial, `${name} merge preserves the draft log prefix`)
+    const appended = operations.slice(initial.length)
+    assert.deepEqual(appended.find(operation => operation.path === '/notes'), { op: 'remove', path: '/notes' })
+    const phoneEdits = appended.filter(operation => operation.path.startsWith('/phones'))
+    assert.deepEqual(phoneEdits.map(operation => operation.op).sort(), ['move', 'remove'],
+      `${name} merge array replacement produces a move and a deletion`)
+    assert.ok(phoneEdits.every(operation => operation.path.startsWith('/phones/')))
+
+    const retry = await merge(initial.length, change)
+    assert.equal(retry.status(), 200)
+    assert.equal((await retry.json()).revision, operations.length)
+    assert.equal((await merge(initial.length, { notes: 'stale write' })).status(), 409)
+    assert.deepEqual(await storedOperations(), operations)
+
+    await page.addInitScript(({ key, id }) => {
+      if (!sessionStorage.getItem(key)) sessionStorage.setItem(key, id)
+    },
+      { key: `${name.toLowerCase()}-contact-draft`, id })
+    await page.goto(origin)
+    const form = page.locator(selector)
+    const notes = form.getByRole('textbox', { name: 'Notes', exact: true })
+    await notes.waitFor()
+    await form.getByRole('button', { name: 'Save contact', exact: true }).click({ trial: true })
+    assert.equal(await notes.inputValue(), '', `${name} displays a removed note as blank`)
+    await openTab(form, 'Reachability')
+    const numbers = await form.getByRole('textbox', { name: 'Phone number', exact: true })
+      .evaluateAll(inputs => inputs.map(input => input.value))
+    assert.deepEqual(numbers, change.phones.map(phone => phone.number), `${name} restores the merged phone array`)
+    await openTab(form, 'Profile')
+
+    const value = 'Edited after merge'
+    const [response] = await Promise.all([
+      page.waitForResponse(response => response.url().startsWith(draft + '?') &&
+        response.request().method() === 'PATCH' && response.request().postDataJSON()
+          .some(operation => operation.path === '/notes' && operation.value === value), { timeout: 10000 }),
+      notes.fill(value),
+    ])
+    assert.equal(response.status(), 200)
+    const suffix = (await storedOperations()).slice(operations.length)
+    assert.deepEqual(suffix, [{ op: 'add', path: '/notes', value }],
+      `${name} opening a merged draft must not write back the removed note before the user edits it`)
+
+    const reset = form.getByRole('button', { name: 'Reset draft', exact: true })
+    const undo = form.getByRole('button', { name: 'Undo change', exact: true })
+    const redo = form.getByRole('button', { name: 'Redo change', exact: true })
+    const chat = form.getByRole('textbox', { name: 'Simulated AI chat', exact: true })
+    await chat.fill('Unsent message')
+    page.once('dialog', dialog => dialog.dismiss())
+    await reset.click()
+    await reset.click({ trial: true })
+    assert.equal(await notes.inputValue(), value, `${name} cancelling reset preserves edits`)
+    assert.equal(await undo.isEnabled(), true, `${name} cancelling reset preserves history`)
+
+    const failDelete = route => route.request().method() === 'DELETE'
+      ? route.fulfill({ status: 503 }) : route.continue()
+    await page.route(draft, failDelete)
+    page.once('dialog', dialog => dialog.accept())
+    await reset.click()
+    await form.getByText('Could not reset the draft. Please try again.', { exact: true }).waitFor()
+    assert.equal(await notes.inputValue(), value, `${name} a failed reset preserves edits`)
+    assert.deepEqual((await storedOperations()).slice(operations.length), suffix)
+    await page.unroute(draft, failDelete)
+
+    page.once('dialog', dialog => dialog.accept())
+    const [deleted] = await Promise.all([
+      page.waitForResponse(response => response.url() === draft && response.request().method() === 'DELETE'),
+      reset.click(),
+    ])
+    assert.equal(deleted.status(), 204)
+    await form.getByText('Draft reset.', { exact: true }).waitFor()
+    assert.equal((await page.request.get(draft)).status(), 404)
+    assert.equal(await notes.inputValue(), '')
+    assert.equal(await chat.inputValue(), '')
+    assert.equal(await undo.isEnabled(), false)
+    assert.equal(await redo.isEnabled(), false)
+    assert.equal(await form.locator('[data-change-source], .change-source').count(), 0)
+    await page.waitForFunction(({ key, id }) => sessionStorage.getItem(key) !== id,
+      { key: `${name.toLowerCase()}-contact-draft`, id })
+    const newId = await draftId(page, name.toLowerCase())
+    assert.notEqual(newId, id)
+    assert.equal(await page.evaluate(key => sessionStorage.getItem(key), `${name.toLowerCase()}-contact-edit-history`), null)
+    await page.reload()
+    await notes.waitFor()
+    await openTab(form, 'Reachability')
+    assert.equal(await form.getByRole('textbox', { name: 'Phone number', exact: true }).count(), 0)
+
+    recoveryDraft = new URL(`/vaadin/api/contacts/drafts/${newId}`, origin).href
+    assert.equal((await page.request.put(recoveryDraft, { data: { phones: 42 } })).status(), 204)
+    await page.reload()
+    await form.getByText('Could not restore the draft. Reload to retry or reset it.', { exact: true }).waitFor()
+    assert.equal(await form.getByRole('button', { name: 'Save contact', exact: true }).isEnabled(), false)
+    page.once('dialog', dialog => dialog.accept())
+    await reset.click()
+    await form.getByText('Draft reset.', { exact: true }).waitFor()
+    assert.equal((await page.request.get(recoveryDraft)).status(), 404)
+    await form.getByRole('button', { name: 'Save contact', exact: true }).click({ trial: true })
+  } finally {
+    try {
+      await page.request.delete(draft)
+      if (recoveryDraft) await page.request.delete(recoveryDraft)
+    } finally {
+      await page.close()
+    }
+  }
 }
 
 async function checkPhonePatch(page, button, id, previous, operation, test) {

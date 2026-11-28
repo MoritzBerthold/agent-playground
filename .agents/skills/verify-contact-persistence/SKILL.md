@@ -25,11 +25,17 @@ node .agents/skills/verify-contact-persistence/scripts/verify.mjs
 
 Expect `Verified 21 bound inputs in both forms across 48 committed rows.` The command starts its own loopback frontend and backend, saves to a temporary Flyway-managed H2 database, reads committed rows through JDBC, and cleans up. Both editors use the same HTTP API for drafts and final saves.
 
+The command also checks Merge Patch draft replay and full draft reset in both editors. It reports those results alongside the 48 committed rows and the draft cleanup check.
+
 ## Scope and failures
 
 The verifier compares its expected field inventory with the DTO schema and the visible inputs in every tab and the modal. In each frontend it saves a baseline with two phones, varies one bound input at a time, then saves with optional data omitted and with the two phones reordered. It exercises both move directions, the four-phone limit, undo and redo of moves and deletions, and undo after reloading a draft whose saved phone list is empty. It checks that an invalid priority or oversized reference prevents a save and opens the corresponding tab. It applies a simulated AI edit and checks history and change attribution across reloads. A successful save must clear the change indicators, both history stacks, and the draft row.
 
 The verifier observes both editors sending the move and delete to the draft HTTP PATCH endpoint. It checks the JSON Patch media type, revision, single positional operation, and reply, then reads the draft back to confirm that the operation was appended. It also checks that draft operations omit untouched fields, including preference defaults, and that undo restores the list after a reload following the last deletion.
+
+Merge Patch adds an entry path to the same draft log. For each editor the verifier seeds three phones and a note with `application/merge-patch+json`, then sends a replacement array with two phones in a different order and `notes: null`. It checks the stored move and removal operations, the accepted identical retry, and rejection of a conflicting stale revision. It opens the draft without browser history, checks the rendered phones and blank note, then checks that editing the note writes exactly one JSON Patch operation. Loading the draft must preserve the deletion until the user edits the field.
+
+The reset scenario checks that cancelling or rejecting DELETE preserves edits and that a successful reset clears the displayed values, history, change indicators, stored draft, and browser journal. It reloads the blank form and separately checks that reset can recover from an unreadable draft.
 
 For every successful save, the verifier checks that the browser uses the shared POST endpoint with its active draft ID and displays the contact ID returned by that request. It then checks scalar columns, exact phone and interest order, and reference keys and values in H2. It uses fixed fixtures, covers two saved phone positions per contact and the two supported reference keys, and runs in one Chromium browser. Other list permutations, duplicate phone values, concurrent tabs, validation boundaries beyond the fixtures, and saved-contact PUT, PATCH, and DELETE are outside the browser check.
 
@@ -41,6 +47,8 @@ To check that the phone-order scenario can catch a broken move, keep the moved r
 
 For draft patch coverage, change `ContactPatch.diff` in a scratch copy to emit a `replace` of the entire phone list when two phone rows swap. The request assertion must reject the body even though the resulting list order would be correct.
 
+For Merge Patch coverage, make `ContactPatch.mergeObject` ignore null-valued members in a scratch copy. The stored-operation assertion must reject the missing `remove /notes`. To reproduce the Vaadin regression from `3fa0923`, let `restoreDraft` autosave when rebuilding missing browser history. The verifier must catch the extra operation that writes back an empty note during restore.
+
 If a draft remains after the scenarios, the verifier reports its UUID and any matching browser case. An intermittent leftover draft has been observed. Keep the zero-draft assertion and use the recorded case and UUID to trace writes and deletion.
 
 ## Keep the check in sync
@@ -51,4 +59,4 @@ If a draft remains after the scenarios, the verifier reports its UUID and any ma
 - [ContactSubmission](../../../vaadin-form-demo/backend/src/main/java/playground/contact/application/ContactSubmission.java), [ContactSchema](../../../vaadin-form-demo/backend/src/main/java/playground/contact/api/ContactSchema.java), and [ContactController](../../../vaadin-form-demo/backend/src/main/java/playground/contact/api/ContactController.java) cover the nested DTO, leaf inventory, and HTTP save entry point.
 - [ContactService](../../../vaadin-form-demo/backend/src/main/java/playground/contact/application/ContactService.java), [Contact](../../../vaadin-form-demo/backend/src/main/java/playground/contact/persistence/Contact.java), and [Flyway migrations](../../../vaadin-form-demo/backend/src/main/resources/db/migration) cover validation, mapping, transaction, and stored columns.
 
-The original sync covered subtree `1c40bc6956b7c9a196136757cff7fc19429f2f14` over `f8f00c6`. The latest passing check covered commit `75a6134aff441a31f91a651636a289fd6cba427e` with `vaadin-form-demo` subtree `1d8af4a82aa21e1fcc0d38c814cd5c60014d4f20`. Use `/maintain-formal-verification-skill` when the covered paths change without a recheck.
+The original sync covered subtree `1c40bc6956b7c9a196136757cff7fc19429f2f14` over `f8f00c6`. The last passing committed snapshot before Merge Patch covered commit `75a6134aff441a31f91a651636a289fd6cba427e`. The expanded check exposed the Vaadin restore regression in `3fa0923`. The latest passing run covers commit `5ba9f1a5873f4e3d8a31cc0eddd723115f23f098` and product subtree `127eb464f47f89fcb4e948f1a0797aaba9c2a174`, including draft reset and the restore fix. Use `/maintain-formal-verification-skill` when the covered paths change without a recheck.
